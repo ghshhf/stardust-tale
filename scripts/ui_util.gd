@@ -24,28 +24,48 @@ func apply_theme(ctrl: Control, size := 20) -> void:
 	t.default_font_size = size
 	ctrl.theme = t
 
+# 开源素材：Themey/spacey 九宫格按钮与面板（CC-0，见 assets/ui 说明）
+var _ui_tex := {}
+
+func _tex(name: String) -> Texture2D:
+	if _ui_tex.has(name):
+		return _ui_tex[name]
+	var p := "res://assets/ui/%s.png" % name
+	var t := load(p) as Texture2D
+	_ui_tex[name] = t
+	return t
+
+func _nine(tex_name: String, ml := 10.0, mt := 6.0, mr := 10.0, mb := 6.0) -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _tex(tex_name)
+	sb.texture_margin_left = ml
+	sb.texture_margin_top = mt
+	sb.texture_margin_right = mr
+	sb.texture_margin_bottom = mb
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	return sb
+
 func make_button(text: String, min_size := Vector2(220, 54), accent := Color(0.55, 0.72, 0.98)) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = min_size
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.14, 0.17, 0.32, 0.96)
-	sb.set_corner_radius_all(12)
-	sb.set_border_width_all(2)
-	sb.border_color = accent
-	sb.content_margin_left = 12
-	sb.content_margin_right = 12
+	# 九宫格素材替换纯色块；accent 通过 modulate 保留各按钮色调区分
+	var sb := _nine("spacey_button")
+	sb.modulate_color = Color(accent.r * 0.55 + 0.55, accent.g * 0.55 + 0.55, accent.b * 0.55 + 0.55, 1.0)
 	b.add_theme_stylebox_override("normal", sb)
-	var hov := sb.duplicate()
-	hov.bg_color = Color(0.24, 0.30, 0.52, 1.0)
+	var hov := _nine("spacey_button_hovered")
+	hov.modulate_color = sb.modulate_color
 	b.add_theme_stylebox_override("hover", hov)
-	var pr := sb.duplicate()
-	pr.bg_color = Color(0.32, 0.40, 0.66, 1.0)
+	var pr := _nine("spacey_button_pressed")
+	pr.modulate_color = sb.modulate_color
 	b.add_theme_stylebox_override("pressed", pr)
-	var dis := sb.duplicate()
-	dis.bg_color = Color(0.10, 0.11, 0.16, 0.8)
+	var dis := _nine("spacey_button")
+	dis.modulate_color = Color(0.42, 0.44, 0.52, 0.85)
 	b.add_theme_stylebox_override("disabled", dis)
-	b.add_theme_color_override("font_color", Color(0.94, 0.96, 1.0))
+	b.add_theme_color_override("font_color", Color(0.98, 0.99, 1.0))
 	b.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
 	b.add_theme_font_size_override("font_size", 22)
 	var f = cn_font()
@@ -55,11 +75,8 @@ func make_button(text: String, min_size := Vector2(220, 54), accent := Color(0.5
 
 func make_panel(bg := Color(0.07, 0.09, 0.18, 0.94)) -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.set_corner_radius_all(16)
-	sb.set_border_width_all(2)
-	sb.border_color = Color(0.38, 0.52, 0.82, 0.85)
+	var sb := _nine("spacey_panel", 24.0, 8.0, 24.0, 8.0)
+	sb.modulate_color = Color(0.82, 0.88, 1.0, 0.97)
 	sb.content_margin_left = 18
 	sb.content_margin_right = 18
 	sb.content_margin_top = 16
@@ -76,6 +93,84 @@ func make_label(text: String, size := 20, color := Color(0.93, 0.95, 1.0)) -> La
 	if f:
 		l.add_theme_font_override("font", f)
 	return l
+
+# 顶部资源栏：带图标符号 + 配色数字，游戏化质感
+# 返回一个 Control（已挂到 parent），可指定位置
+func make_resource_bar(parent: Control, pos: Vector2, width := 1160) -> Control:
+	var bar := PanelContainer.new()
+	bar.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	bar.position = pos
+	bar.custom_minimum_size = Vector2(width, 46)
+	var sb := _nine("spacey_panel", 24.0, 8.0, 24.0, 8.0)
+	sb.modulate_color = Color(0.72, 0.82, 1.0, 0.90)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	bar.add_theme_stylebox_override("panel", sb)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 42)
+	bar.add_child(row)
+	var d = SaveManager.data
+	var items := [
+		{"ico": "gem", "k": "gem", "label": "星石", "c": Color(0.55, 0.78, 1.0)},
+		{"ico": "coin", "k": "gold", "label": "金币", "c": Color(1.0, 0.86, 0.45)},
+		{"ico": "star", "k": "shard", "label": "碎片", "c": Color(0.92, 0.65, 0.95)},
+		{"ico": "gem", "k": "material", "label": "材料", "c": Color(0.62, 0.92, 0.72)},
+	]
+	for it in items:
+		var seg := HBoxContainer.new()
+		seg.add_theme_constant_override("separation", 6)
+		row.add_child(seg)
+		var tex := _tex(str(it.ico))
+		if tex:
+			var ic := TextureRect.new()
+			ic.texture = tex
+			ic.custom_minimum_size = Vector2(20, 20)
+			ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			ic.modulate = it.c
+			seg.add_child(ic)
+		var lb := make_label("%s %d" % [it.label, int(d.get(it.k, 0))], 18, Color(0.92, 0.95, 1.0))
+		seg.add_child(lb)
+	parent.add_child(bar)
+	return bar
+
+# 装饰性信息面板底板：半透明玻璃质感 + 发光边
+func make_info_panel(bg := Color(0.06, 0.09, 0.20, 0.80)) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := _nine("spacey_panel", 24.0, 8.0, 24.0, 8.0)
+	sb.modulate_color = Color(0.78, 0.86, 1.0, 0.85)
+	sb.content_margin_left = 20
+	sb.content_margin_right = 20
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
+	p.add_theme_stylebox_override("panel", sb)
+	return p
+
+# 场景背景：铺满背景图 + 半透明遮罩保证文字可读
+# scene_key 对应 res://assets/backgrounds/bg_<scene_key>.png
+func add_background(parent: Control, scene_key: String, dim := 0.42) -> bool:
+	var path := "res://assets/backgrounds/bg_%s.png" % scene_key
+	if not ResourceLoader.exists(path):
+		return false
+	var tex := load(path) as Texture2D
+	if tex == null:
+		return false
+	var bg := TextureRect.new()
+	bg.texture = tex
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(bg)
+	# 半透明压暗层，保证标题/按钮/文字可读
+	var veil := ColorRect.new()
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.color = Color(0.03, 0.04, 0.10, dim)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(veil)
+	return true
 
 # 星空渐变背景：铺满的 ColorRect + 星点
 func add_starfield(parent: Control) -> void:

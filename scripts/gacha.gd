@@ -5,7 +5,7 @@ var card_box: HBoxContainer
 
 func _ready():
 	UIUtil.apply_theme(self, 20)
-	UIUtil.add_starfield(self)
+	UIUtil.add_background(self, "throne", 0.5)
 
 	var title := UIUtil.make_title("星 石 召 唤")
 	title.set_anchors_preset(Control.PRESET_TOP_WIDE)

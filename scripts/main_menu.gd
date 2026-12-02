@@ -2,7 +2,7 @@ extends Control
 
 func _ready():
 	UIUtil.apply_theme(self, 20)
-	UIUtil.add_starfield(self)
+	UIUtil.add_background(self, "observatory", 0.38)
 
 	# 标题
 	var title := UIUtil.make_title("星 屑 物 语")
@@ -16,20 +16,20 @@ func _ready():
 	sub.position.y = 150
 	add_child(sub)
 
-	# 存档信息
+	# 存档信息：游戏化资源栏 + 章节进度
+	UIUtil.make_resource_bar(self, Vector2(60, 185), 660)
 	var d = SaveManager.data
-	var info := UIUtil.make_label("星石 %d   金币 %d   碎片 %d   主线 第%d章   胜场 %d" % [
-		int(d.get("gem", 0)), int(d.get("gold", 0)), int(d.get("shard", 0)),
-		int(d.get("chapter", 1)), int(d.get("wins", 0))], 18, Color(0.82, 0.88, 1.0))
+	var info := UIUtil.make_label("主线 第%d章   ·   胜场 %d" % [
+		int(d.get("chapter", 1)), int(d.get("wins", 0))], 17, Color(0.82, 0.88, 1.0))
 	info.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	info.position.y = 190
+	info.position.y = 240
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(info)
 
 	# 主视觉立绘（右侧固定坐标，1280x720 视口；半透明避免压住文字）
-	var hero := UIUtil.make_portrait("shiya", Vector2(400, 560))
-	hero.position = Vector2(755, 110)
-	hero.modulate.a = 0.82
+	var hero := UIUtil.make_portrait("shiya", Vector2(300, 440))
+	hero.position = Vector2(890, 150)
+	hero.modulate.a = 0.88
 	add_child(hero)
 
 	# 按钮列（左侧固定坐标）

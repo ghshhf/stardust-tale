@@ -4,23 +4,32 @@ var detail: VBoxContainer
 var team_bar: HBoxContainer
 var selected := ""
 var portrait_holder: Control
+var notice: Label
+var notice_timer: Timer
 
 func _ready():
 	UIUtil.apply_theme(self, 19)
-	UIUtil.add_starfield(self)
+	UIUtil.add_background(self, "academy", 0.55)
 
 	var title := UIUtil.make_title("编 队 / 养 成")
 	title.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	title.position.y = 30
 	add_child(title)
 
-	var res := UIUtil.make_label("", 18, Color(0.85,0.9,1.0))
-	res.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	res.position.y = 108
-	res.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	res.name = "ResLabel"
-	add_child(res)
 	_update_res()
+
+	# 操作提示栏（资源不足 / 操作成功都在这里反馈）
+	notice = UIUtil.make_label("", 18, Color(1.0, 0.85, 0.55))
+	notice.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	notice.position = Vector2(60, 405)
+	notice.custom_minimum_size = Vector2(1160, 24)
+	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(notice)
+	notice_timer = Timer.new()
+	notice_timer.one_shot = true
+	notice_timer.wait_time = 1.8
+	add_child(notice_timer)
+	notice_timer.timeout.connect(func(): notice.text = "")
 
 	# 队伍栏（上排）
 	team_bar = HBoxContainer.new()
@@ -29,21 +38,21 @@ func _ready():
 	team_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(team_bar)
 
-	# 角色列表（中间偏左，滚动）
+	# 角色列表（左上固定区域 y=195~405，4列滚动）
 	var scroll := ScrollContainer.new()
-	scroll.set_anchors_preset(Control.PRESET_CENTER)
-	scroll.position = Vector2(-300, 30)
-	scroll.custom_minimum_size = Vector2(720, 330)
+	scroll.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	scroll.position = Vector2(60, 195)
+	scroll.custom_minimum_size = Vector2(700, 215)
 	add_child(scroll)
 	var grid := GridContainer.new()
 	grid.columns = 4
 	scroll.add_child(grid)
 
-	# 立绘展示区（中间偏右）
+	# 立绘展示区（右上固定区域）
 	portrait_holder = Control.new()
-	portrait_holder.set_anchors_preset(Control.PRESET_CENTER)
-	portrait_holder.position = Vector2(390, 25)
-	portrait_holder.custom_minimum_size = Vector2(330, 330)
+	portrait_holder.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	portrait_holder.position = Vector2(800, 195)
+	portrait_holder.custom_minimum_size = Vector2(420, 215)
 	add_child(portrait_holder)
 	for id in SaveManager.data.get("owned", []):
 		var c = GameData.get_char(id)
@@ -51,10 +60,11 @@ func _ready():
 			continue
 		grid.add_child(_make_char_card(c))
 
-	# 详情面板（下排）
+	# 详情面板（下方固定区域 y=425 起，与上方角色列表/立绘分离）
 	detail = VBoxContainer.new()
-	detail.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	detail.position.y = -160
+	detail.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	detail.position = Vector2(60, 425)
+	detail.custom_minimum_size = Vector2(1160, 195)
 	detail.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(detail)
 
@@ -76,52 +86,102 @@ func _select(id: String):
 		ch.queue_free()
 	for ch in portrait_holder.get_children():
 		ch.queue_free()
-	var pic := UIUtil.make_portrait(id, Vector2(320, 330))
+	var pic := UIUtil.make_portrait(id, Vector2(300, 210))
 	portrait_holder.add_child(pic)
 	var c = GameData.get_char(id)
 	var lv = SaveManager.level_of(id)
 	var st = SaveManager.star_of(id)
+	var eq = int(SaveManager.data.get("equip", {}).get(id, 0))
+	var bond = int(SaveManager.data.get("bond", {}).get(id, 0))
 	var in_team = id in SaveManager.data.get("team", [])
-	var head := UIUtil.make_label("%s   %d★   Lv.%d   星级%d   %s   %s" % [
-		c.name, c.rar, lv, st, c.ele, "前卫" if c.pos=="front" else "后卫"], 22, GameData.elem_color.get(c.ele, Color.WHITE))
+	var head := UIUtil.make_label("%s   %d★   Lv.%d   星级%d   装备+%d   好感%d" % [
+		c.name, c.rar, lv, st, eq, bond], 21, GameData.elem_color.get(c.ele, Color.WHITE))
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	detail.add_child(head)
 	var ub := UIUtil.make_label("必杀【%s】：%s" % [c.ub, c.ubd], 16, Color(0.9,0.85,0.7))
 	ub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	detail.add_child(ub)
+	var stats := UIUtil.make_label("HP %d   攻 %d   防 %d   速 %d   ·   %s" % [
+		int(c.hp), int(c.atk), int(c.def), int(c.spd), "前卫" if c.pos=="front" else "后卫"], 15, Color(0.78,0.86,1.0))
+	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	detail.add_child(stats)
 
 	var ops := HBoxContainer.new()
 	ops.alignment = BoxContainer.ALIGNMENT_CENTER
 	detail.add_child(ops)
-	var up := UIUtil.make_button("升级 · 2000金币", Vector2(190,48))
+	var up := UIUtil.make_button("升级 · 2000金币", Vector2(160,46))
 	up.pressed.connect(func(): _upgrade(id))
 	ops.add_child(up)
-	var star := UIUtil.make_button("升星 · 30碎片", Vector2(190,48), Color(0.98,0.82,0.45))
+	var star := UIUtil.make_button("升星 · 30碎片", Vector2(160,46), Color(0.98,0.82,0.45))
 	star.pressed.connect(func(): _upgrade_star(id))
 	ops.add_child(star)
-	var team_btn := UIUtil.make_button("移出队伍" if in_team else "加入队伍", Vector2(170,48), Color(0.55,0.85,0.6))
+	var equip_btn := UIUtil.make_button("装备强化 · 5材料", Vector2(165,46), Color(0.72,0.78,0.98))
+	equip_btn.pressed.connect(func(): _equip_up(id))
+	ops.add_child(equip_btn)
+	var gift := UIUtil.make_button("送礼 · 1000金币", Vector2(160,46), Color(0.98,0.72,0.82))
+	gift.pressed.connect(func(): _gift(id))
+	ops.add_child(gift)
+	var team_btn := UIUtil.make_button("移出队伍" if in_team else "加入队伍", Vector2(150,46), Color(0.55,0.85,0.6))
 	team_btn.pressed.connect(func(): _toggle_team(id))
 	ops.add_child(team_btn)
+
+func _notify(t: String):
+	if notice == null:
+		return
+	notice.text = t
+	notice_timer.start()
 
 func _upgrade(id: String):
 	var d = SaveManager.data
 	if int(d.get("gold",0)) < 2000:
+		_notify("金币不足 · 去战斗获取")
 		return
 	d.gold = int(d.gold) - 2000
 	d.levels[id] = SaveManager.level_of(id) + 1
 	SaveManager.save_game()
 	_update_res()
 	_select(id)
+	_notify("升级成功！Lv.%d" % SaveManager.level_of(id))
 
 func _upgrade_star(id: String):
 	var d = SaveManager.data
 	if int(d.get("shard",0)) < 30:
+		_notify("碎片不足 · 去战斗获取")
 		return
 	d.shard = int(d.shard) - 30
 	d.stars[id] = SaveManager.star_of(id) + 1
 	SaveManager.save_game()
 	_update_res()
 	_select(id)
+	_notify("升星成功！%d★" % SaveManager.star_of(id))
+
+func _equip_up(id: String):
+	var d = SaveManager.data
+	if int(d.get("material",0)) < 5:
+		_notify("材料不足 · 去战斗获取")
+		return
+	d.material = int(d.material) - 5
+	var eq: Dictionary = d.get("equip", {})
+	eq[id] = int(eq.get(id, 0)) + 1
+	d.equip = eq
+	SaveManager.save_game()
+	_update_res()
+	_select(id)
+	_notify("装备强化成功！+%d" % int(eq[id]))
+
+func _gift(id: String):
+	var d = SaveManager.data
+	if int(d.get("gold",0)) < 1000:
+		_notify("金币不足 · 去战斗获取")
+		return
+	d.gold = int(d.gold) - 1000
+	var bond: Dictionary = d.get("bond", {})
+	bond[id] = min(20, int(bond.get(id, 0)) + 1)
+	d.bond = bond
+	SaveManager.save_game()
+	_update_res()
+	_select(id)
+	_notify("送礼成功！好感 %d" % int(bond[id]))
 
 func _toggle_team(id: String):
 	var d = SaveManager.data
@@ -155,7 +215,8 @@ func _rebuild_team_bar():
 		team_bar.add_child(slot)
 
 func _update_res():
-	var lbl = get_node_or_null("ResLabel")
-	if lbl:
-		var d = SaveManager.data
-		lbl.text = "星石 %d   金币 %d   碎片 %d   材料 %d" % [int(d.get("gem",0)), int(d.get("gold",0)), int(d.get("shard",0)), int(d.get("material",0))]
+	var old = get_node_or_null("ResBar")
+	if old:
+		old.queue_free()
+	var bar = UIUtil.make_resource_bar(self, Vector2(60, 100))
+	bar.name = "ResBar"
