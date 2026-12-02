@@ -283,11 +283,19 @@ func _build_unit_card(u: Unit, idx: int, ally: bool):
 	hb.add_theme_constant_override("separation", 6)
 	panel.add_child(hb)
 	var pic := UIUtil.make_portrait(u.id, Vector2(56, 84))
+	# 敌方立绘异色：普通敌暗紫剪影感，Boss 暖金描边感，和己方一眼分得开
+	if u.is_enemy:
+		pic.modulate = Color(1.0, 0.62, 0.66) if u.is_boss else Color(0.62, 0.58, 0.78, 0.88)
 	hb.add_child(pic)
 	var vb := VBoxContainer.new()
 	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hb.add_child(vb)
-	var nm := UIUtil.make_label(u.name + (" ★" if u.is_boss else ""), 14, Color(1.0, 0.78, 0.42) if u.is_boss else GameData.elem_color.get(u.ele, Color.WHITE))
+	var nm_text := u.name
+	if u.is_boss:
+		nm_text = "◆ " + nm_text + " ★"
+	elif u.is_enemy:
+		nm_text = "· " + nm_text
+	var nm := UIUtil.make_label(nm_text, 14, Color(1.0, 0.78, 0.42) if u.is_boss else (Color(1.0, 0.66, 0.66) if u.is_enemy else GameData.elem_color.get(u.ele, Color.WHITE)))
 	vb.add_child(nm)
 	u.tag = UIUtil.make_label("%s·%s" % [u.ele, "前" if u.pos == "front" else "后"], 11, Color(0.75, 0.82, 0.98))
 	vb.add_child(u.tag)
@@ -297,7 +305,9 @@ func _build_unit_card(u: Unit, idx: int, ally: bool):
 	hp.custom_minimum_size = Vector2(84, 14)
 	hp.show_percentage = false
 	var fg := StyleBoxFlat.new()
-	fg.bg_color = Color(0.30, 0.80, 0.42)
+	fg.bg_color = Color(0.88, 0.32, 0.30) if u.is_enemy else Color(0.30, 0.80, 0.42)
+	if u.is_boss:
+		fg.bg_color = Color(1.0, 0.55, 0.18)
 	var bg := StyleBoxFlat.new()
 	bg.bg_color = Color(0.18, 0.18, 0.22)
 	hp.add_theme_stylebox_override("fill", fg)
@@ -315,6 +325,15 @@ func _build_unit_card(u: Unit, idx: int, ally: bool):
 	tp.add_theme_stylebox_override("fill", tfg)
 	tp.add_theme_stylebox_override("background", tbg)
 	vb.add_child(tp)
+	# 阵营色条：贴卡片底部，不改文字布局
+	var stripe := ColorRect.new()
+	stripe.color = Color(0.95, 0.42, 0.36) if u.is_enemy else Color(0.40, 0.78, 0.92)
+	if u.is_boss:
+		stripe.color = Color(1.0, 0.82, 0.30)
+	stripe.position = Vector2(6, 90)
+	stripe.size = Vector2(156, 3)
+	stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(stripe)
 	panel.custom_minimum_size = Vector2(168, 96)
 	var x: float = 0.0
 	if ally:

@@ -55,6 +55,11 @@ const CHARACTERS := [
 	{"id":"r52", "name":"咖啡 香织", "ele":"土", "pos":"front", "rar":3, "hp":1420, "atk":158, "def":178, "spd":80,  "ub":"大地恩赐", "ubd":"土属性伤害并加防", "ubt":"defup", "ubv":0.5},
 	{"id":"r57", "name":"月见 遥",   "ele":"暗", "pos":"front", "rar":3, "hp":1200, "atk":206, "def":118, "spd":100, "ub":"月影斩", "ubd":"暗属性单体伤害", "ubt":"single", "ubv":2.4},
 	{"id":"r58", "name":"红帽 小町", "ele":"火", "pos":"back",  "rar":3, "hp":920,  "atk":220, "def":86,  "spd":108, "ub":"赤帽火焰", "ubd":"火属性伤害并灼烧", "ubt":"burn", "ubv":1.9},
+	# ===== 本轮新入库立绘（r59~r62） =====
+	{"id":"r59", "name":"白石 纱夏", "ele":"风", "pos":"front", "rar":4, "hp":1200, "atk":196, "def":124, "spd":112, "ub":"跃动旋风", "ubd":"风属性多段攻击并加速", "ubt":"speedup", "ubv":1.5},
+	{"id":"r60", "name":"金城 凛音", "ele":"火", "pos":"front", "rar":4, "hp":1260, "atk":212, "def":126, "spd":100, "ub":"赤焰斩击", "ubd":"火属性单体伤害并灼烧", "ubt":"burn", "ubv":2.0},
+	{"id":"r61", "name":"紫苑 莉莉姆", "ele":"暗", "pos":"back", "rar":5, "hp":960, "atk":244, "def":98, "spd":118, "ub":"幽夜魔奏", "ubd":"暗属性全体高伤", "ubt":"aoe", "ubv":2.0},
+	{"id":"r62", "name":"雪城 美羽", "ele":"光", "pos":"back", "rar":4, "hp":980, "atk":230, "def":94, "spd":108, "ub":"暖阳低语", "ubd":"光属性伤害并回复全队", "ubt":"heal", "ubv":1.6},
 ]
 
 # 属性克制倍率：克制=1.5，被克=0.75，其余=1.0
