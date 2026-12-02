@@ -1,0 +1,21 @@
+[application]
+config/name="星屑物语"
+config/description="单机离线二次元回合制卡牌养成游戏"
+run/main_scene="res://scenes/main_menu.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[autoload]
+GameData="*res://scripts/game_data.gd"
+SaveManager="*res://scripts/save_manager.gd"
+UIUtil="*res://scripts/ui_util.gd"
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=1

@@ -1,0 +1,9 @@
+# Godot 本地缓存与编辑器状态（clone 后用 --import 自动重建）
+.godot/
+
+# 过程截图工具（非游戏内容）
+_shot.py
+
+# 系统杂项
+Thumbs.db
+desktop.ini
