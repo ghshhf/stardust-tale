@@ -6,6 +6,7 @@ var card_box: HBoxContainer
 func _ready():
 	UIUtil.apply_theme(self, 20)
 	UIUtil.add_background(self, "throne", 0.5)
+	SoundManager.play_bgm("menu")
 
 	var title := UIUtil.make_title("星 石 召 唤")
 	title.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -51,6 +52,7 @@ func do_gacha(times: int):
 	var d = SaveManager.data
 	if int(d.get("gem", 0)) < cost:
 		result_label.text = "星石不足，去打主线战斗获取吧"
+		SoundManager.play("deny")
 		return
 	d.gem = int(d.gem) - cost
 	for c in card_box.get_children():
@@ -63,8 +65,11 @@ func do_gacha(times: int):
 		show_card(c, i)
 
 	var names := []
+	var top_rar := 0
 	for c in got:
 		names.append("%d★%s" % [c.rar, c.name])
+		top_rar = maxi(top_rar, int(c.rar))
+	SoundManager.play("rare" if top_rar >= 5 else "pull")
 	result_label.text = "获得：" + "  ".join(names)
 	SaveManager.save_game()
 	_update_gem()
@@ -90,6 +95,14 @@ func roll_one() -> Dictionary:
 	var c = pool[randi() % pool.size()]
 	if not SaveManager.has_char(c.id):
 		SaveManager.data.owned.append(c.id)
+	else:
+		# 重复角色转化为碎片，避免抽卡零收益
+		var bonus := 8
+		if int(c.rar) == 4:
+			bonus = 15
+		elif int(c.rar) == 5:
+			bonus = 30
+		SaveManager.data.shard = int(SaveManager.data.get("shard", 0)) + bonus
 	return c
 
 func show_card(c: Dictionary, idx: int):

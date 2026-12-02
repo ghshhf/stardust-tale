@@ -15,9 +15,13 @@ var next_btn: Button
 var typing: bool = false
 var full_text: String = ""
 
+const BRAVE_FLAGS := ["brave", "explore", "protect", "fight", "charge", "dawn", "strike", "advance"]
+const CAUTIOUS_FLAGS := ["cautious", "record", "lure", "cover", "treasure", "guard", "observe"]
+
 func _ready():
 	UIUtil.apply_theme(self, 20)
 	UIUtil.add_starfield(self)
+	SoundManager.play_bgm("menu")
 	chapter = int(SaveManager.data.get("chapter", 1))
 	data = StoryData.chapter_data(chapter)
 
@@ -98,8 +102,26 @@ func _show_line():
 		var owned: Array = SaveManager.data.get("owned", [])
 		role_id = str(owned[0]) if owned.size() > 0 else "mio"
 	var pic := UIUtil.make_portrait(role_id, Vector2(340, 430))
+	var emo: String = str(l.get("emo", ""))
+	if emo == "":
+		emo = _guess_emo(full_text)
+	var tone: Color = Color(1, 1, 1)
+	var sz: float = 1.0
+	match emo:
+		"serious":
+			tone = Color(0.78, 0.84, 0.98)
+		"angry":
+			tone = Color(1.0, 0.72, 0.68)
+			sz = 1.03
+		"joyful":
+			tone = Color(1.0, 0.96, 0.80)
+		"shy":
+			tone = Color(1.0, 0.80, 0.88)
+			sz = 0.97
 	if who == "？？？":
-		pic.modulate = Color(0.55, 0.6, 0.8, 0.7)
+		tone = Color(0.55, 0.6, 0.8, 0.7)
+	pic.modulate = tone
+	pic.scale = Vector2(sz, sz)
 	portrait_panel.add_child(pic)
 	var tag := UIUtil.make_label("— %s —" % str(data.get("title", "")), 15, Color(0.86, 0.90, 1.0))
 	tag.position = Vector2(20, 440)
@@ -128,6 +150,15 @@ func _on_next():
 	step += 1
 	_show_line()
 
+func _guess_emo(txt: String) -> String:
+	if txt.find("……") >= 0 or txt.find("沉默") >= 0:
+		return "serious"
+	if txt.find("！") >= 0 or txt.find("战") >= 0 or txt.find("怒") >= 0:
+		return "angry"
+	if txt.find("笑") >= 0 or txt.find("回家") >= 0 or txt.find("久违") >= 0:
+		return "joyful"
+	return ""
+
 func _role_of(name: String) -> String:
 	if name in ["旁白", "？？？", "全体"]:
 		return ""
@@ -155,8 +186,18 @@ func _choose(o: Dictionary):
 	SaveManager.data.gem = int(SaveManager.data.get("gem", 0)) + int(o.get("gem", 0))
 	SaveManager.data.shard = int(SaveManager.data.get("shard", 0)) + int(o.get("shard", 0))
 	var flags: Dictionary = SaveManager.data.get("story_flags", {})
-	flags[str(o.get("flag", ""))] = true
+	var flag_key: String = str(o.get("flag", ""))
+	flags[flag_key] = true
 	SaveManager.data.story_flags = flags
+	# 剧情选择转化为战斗加成：进攻类先手，稳健类额外碎片
+	var bonus: Dictionary = {"flag": flag_key, "first": false, "shard": 0, "label": "无"}
+	if flag_key in BRAVE_FLAGS:
+		bonus.first = true
+		bonus.label = "先手·开局加速"
+	elif flag_key in CAUTIOUS_FLAGS:
+		bonus.shard = 15
+		bonus.label = "洞察·额外碎片+15"
+	SaveManager.data["battle_bonus"] = bonus
 	if bool(o.get("next", false)):
 		var total: int = StoryData.total_chapters()
 		SaveManager.data.chapter = int(SaveManager.data.get("chapter", 1)) + 1
@@ -168,8 +209,14 @@ func _choose(o: Dictionary):
 	if bool(o.get("next", false)):
 		speaker_label.text = "剧情推进"
 		text_label.text = "你的选择带来了转机。主线推进到第 %d 章。" % int(SaveManager.data.get("chapter", 1))
-		var go := UIUtil.make_button("进入战斗 ▸", Vector2(240, 50), Color(0.98, 0.82, 0.45))
-		go.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/battle.tscn"))
+		var cleared_ch: int = int(SaveManager.data.get("chapter", 1)) - 1
+		if cleared_ch < 1:
+			cleared_ch = 1
+		var go := UIUtil.make_button("进入第%d章战斗 ▸" % cleared_ch, Vector2(260, 50), Color(0.98, 0.82, 0.45))
+		go.pressed.connect(func():
+			SaveManager.data["pending_battle"] = cleared_ch
+			SaveManager.save_game()
+			get_tree().change_scene_to_file("res://scenes/battle.tscn"))
 		choices_box.add_child(go)
 	else:
 		speaker_label.text = "暂缓"

@@ -179,6 +179,34 @@ const CHAPTERS := [
 	},
 ]
 
+# ===== 章节关卡：固定敌人阵容 + 难度 + 奖励 =====
+# 每章 5 名敌人 id（前3后2），diff 为属性倍率，奖=星石/金币/碎片/材料
+# 未列出的章用通用档，保证 10 章都有对应关卡
+const BATTLES := {
+	1: {"enemies": ["akane", "hina", "hayato", "nagi", "shizuka"], "diff": 0.85, "gem": 300, "gold": 1500, "shard": 10, "material": 8, "name": "星屑港 · 暗影初现"},
+	2: {"enemies": ["nagi", "r18", "tetsu", "r52", "shizuka"], "diff": 0.95, "gem": 350, "gold": 1800, "shard": 12, "material": 9, "name": "观星台 · 星图守卫"},
+	3: {"enemies": ["hina", "r11", "r58", "r06", "r39"], "diff": 1.05, "gem": 400, "gold": 2000, "shard": 14, "material": 10, "name": "樱色中庭 · 扭曲之影"},
+	4: {"enemies": ["yoru", "kage", "r17", "r25", "r38"], "diff": 1.15, "gem": 450, "gold": 2200, "shard": 16, "material": 12, "name": "裂隙 · 记忆低语"},
+	5: {"enemies": ["tetsu", "r19", "r52", "r24", "r46"], "diff": 1.25, "gem": 500, "gold": 2500, "shard": 18, "material": 13, "name": "破碎王座 · 石之守卫"},
+	6: {"enemies": ["shiya", "r03", "r36", "r09", "r23"], "diff": 1.35, "gem": 550, "gold": 2800, "shard": 20, "material": 14, "name": "星辉阶梯 · 光之试炼"},
+	7: {"enemies": ["hayate", "r10", "r26", "r47", "r30"], "diff": 1.45, "gem": 600, "gold": 3000, "shard": 22, "material": 15, "name": "风之回廊 · 疾风试炼"},
+	8: {"enemies": ["mio", "r06", "r29", "r07", "r18"], "diff": 1.55, "gem": 650, "gold": 3200, "shard": 24, "material": 16, "name": "水晶洞窟 · 潮汐回响"},
+	9: {"enemies": ["akane", "r04", "r20", "r58", "r24"], "diff": 1.65, "gem": 700, "gold": 3500, "shard": 26, "material": 18, "name": "炎之祭坛 · 赤焰审判"},
+	10: {"enemies": ["shiya", "yoru", "r09", "r38", "r24"], "diff": 1.8, "gem": 1000, "gold": 5000, "shard": 40, "material": 25, "name": "星核之心 · 最终决战"},
+}
+
+func battle_data(ch: int) -> Dictionary:
+	if BATTLES.has(ch):
+		return BATTLES[ch]
+	var keys: Array = BATTLES.keys()
+	keys.sort()
+	var k: int = int(keys[keys.size() - 1])
+	return BATTLES[k]
+
+func chapter_name(ch: int) -> String:
+	var b: Dictionary = battle_data(ch)
+	return str(b.get("name", "未知关卡"))
+
 func chapter_data(ch: int) -> Dictionary:
 	var idx: int = ch - 1
 	if idx < 0 or idx >= CHAPTERS.size():

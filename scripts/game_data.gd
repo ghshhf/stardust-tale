@@ -85,3 +85,21 @@ func chars_by_rarity(rar: int) -> Array:
 
 # 抽卡权重
 const RARITY_WEIGHT := {3: 74, 4: 23, 5: 3}
+
+# 养成后的实际战斗数值：编队详情与战斗结算共用同一公式
+func effective_stats(id: String) -> Dictionary:
+	var c := get_char(id)
+	if c.is_empty():
+		return {}
+	var lv: int = SaveManager.level_of(id)
+	var st: int = SaveManager.star_of(id)
+	var eq: int = int(SaveManager.data.get("equip", {}).get(id, 0))
+	var bond: int = int(SaveManager.data.get("bond", {}).get(id, 0))
+	var scale: float = 1.0 + float(lv - 1) * 0.06 + float(st - 1) * 0.10 + float(eq) * 0.05 + float(bond) * 0.015
+	return {
+		"hp": int(float(c.hp) * scale),
+		"atk": int(float(c.atk) * scale),
+		"def": int(float(c.def) * scale),
+		"spd": int(c.spd),
+		"scale": scale,
+	}

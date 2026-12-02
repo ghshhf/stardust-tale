@@ -3,6 +3,7 @@ extends Control
 func _ready():
 	UIUtil.apply_theme(self, 20)
 	UIUtil.add_background(self, "observatory", 0.38)
+	SoundManager.play_bgm("menu")
 
 	# 标题
 	var title := UIUtil.make_title("星 屑 物 语")
@@ -51,10 +52,32 @@ func _ready():
 		b.pressed.connect(func(): _goto(target))
 		box.add_child(b)
 
+	# 音效开关（固定坐标）
+	var mute_btn := UIUtil.make_button("♪ 音效：开" if not SoundManager.muted else "♪ 音效：关", Vector2(150, 44))
+	mute_btn.position = Vector2(1090, 640)
+	mute_btn.pressed.connect(func():
+		SoundManager.set_mute(not SoundManager.muted)
+		mute_btn.text = "♪ 音效：关" if SoundManager.muted else "♪ 音效：开")
+	add_child(mute_btn)
+
+	# 重置存档（二次确认，避免误触）
+	var reset_btn := UIUtil.make_button("重置存档", Vector2(150, 44), Color(0.95, 0.58, 0.55))
+	reset_btn.position = Vector2(1090, 590)
+	reset_btn.pressed.connect(func():
+		var dlg := ConfirmationDialog.new()
+		dlg.title = "重置存档"
+		dlg.dialog_text = "确定清空全部进度并重新开始？此操作不可撤销。"
+		dlg.confirmed.connect(func():
+			SaveManager.reset_game()
+			get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
+		add_child(dlg)
+		dlg.popup_centered())
+	add_child(reset_btn)
+
 	# 底部提示（固定坐标）
 	var foot := UIUtil.make_label("提示：主线战斗胜利可获得星石，用于召唤新角色。进度自动保存在本机。", 15, Color(0.62, 0.70, 0.88))
 	foot.position = Vector2(90, 680)
-	foot.custom_minimum_size = Vector2(1100, 24)
+	foot.custom_minimum_size = Vector2(960, 24)
 	add_child(foot)
 
 func _goto(path: String):

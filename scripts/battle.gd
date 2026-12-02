@@ -77,9 +77,27 @@ var control_box: HBoxContainer
 var pause_btn: Button
 var speed_btn: Button
 var battle_bg: TextureRect
+var battle_chapter: int = 1
+var battle_info: Dictionary = {}
+var battle_diff: float = 1.0
+var first_clear: bool = true
+var last_rewards: Dictionary = {}
+var story_bonus: Dictionary = {}
+var bonus_label: Label
 
 func _ready():
 	UIUtil.apply_theme(self, 18)
+	SoundManager.play_bgm("battle")
+	battle_chapter = int(SaveManager.data.get("pending_battle", 0))
+	if battle_chapter < 1:
+		battle_chapter = int(SaveManager.data.get("chapter", 1))
+	if battle_chapter < 1:
+		battle_chapter = 1
+	battle_info = StoryData.battle_data(battle_chapter)
+	battle_diff = float(battle_info.get("diff", 1.0))
+	var cleared: Dictionary = SaveManager.data.get("cleared", {})
+	first_clear = not bool(cleared.get(str(battle_chapter), false))
+	story_bonus = SaveManager.data.get("battle_bonus", {})
 	# 自建背景节点（按波次换纹理：竞技场 → 水晶洞窟 → 王座）
 	battle_bg = TextureRect.new()
 	battle_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -92,7 +110,7 @@ func _ready():
 	veil.color = Color(0.03, 0.04, 0.10, 0.5)
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(veil)
-	var title := UIUtil.make_label("训 练 场 · 5v5 自 动 战 斗", 30, Color(0.98, 0.9, 0.55))
+	var title := UIUtil.make_label("第%d章 · %s" % [battle_chapter, str(battle_info.get("name", "5v5 自动战斗"))], 28, Color(0.98, 0.9, 0.55))
 	title.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	title.position.y = 16
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -100,13 +118,21 @@ func _ready():
 
 	wave_label = UIUtil.make_label("第 1 / 3 波", 20, Color(0.85, 0.9, 1.0))
 	wave_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	wave_label.position.y = 58
+	wave_label.position.y = 52
 	wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(wave_label)
 
+	var blabel: String = str(story_bonus.get("label", "无"))
+	if blabel != "无" and blabel != "":
+		bonus_label = UIUtil.make_label("剧情加成 · %s" % blabel, 15, Color(0.98, 0.82, 0.55))
+		bonus_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		bonus_label.position.y = 76
+		bonus_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		add_child(bonus_label)
+
 	log_label = UIUtil.make_label("战斗开始，全员自动行动…", 16, Color(0.9, 0.92, 1.0))
 	log_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	log_label.position.y = 88
+	log_label.position.y = 104
 	log_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(log_label)
 
@@ -147,26 +173,28 @@ func _beat(base: float):
 		left -= step
 
 func _make_unit(c: Dictionary, enemy: bool, boss: bool) -> Unit:
-	var lv: int = 1
+	var sc: Dictionary = {"hp": c.hp, "atk": c.atk, "def": c.def, "spd": c.spd, "scale": 1.0}
 	if not enemy:
-		lv = SaveManager.level_of(str(c.id))
-	var st: int = 1 if enemy else SaveManager.star_of(str(c.id))
-	var equip: int = 0 if enemy else int(SaveManager.data.get("equip", {}).get(str(c.id), 0))
-	var bond: int = 0 if enemy else int(SaveManager.data.get("bond", {}).get(str(c.id), 0))
-	var scale: float = 1.0 + float(lv - 1) * 0.06 + float(st - 1) * 0.10 + float(equip) * 0.05 + float(bond) * 0.015
+		var eff: Dictionary = GameData.effective_stats(str(c.id))
+		if not eff.is_empty():
+			sc = eff
+	var scale: float = 1.0 if enemy else float(sc.scale)
 	var wave_scale: float = 1.0 + float(wave - 1) * 0.15
 	if enemy:
-		scale = wave_scale * (0.85 + randf() * 0.3)
+		scale = wave_scale * battle_diff * (0.92 + randf() * 0.16)
 		if boss:
 			scale *= 1.6
-	var hp: int = int(float(c.hp) * scale)
-	var atk: int = int(float(c.atk) * scale)
-	var df: int = int(float(c.def) * scale)
+	var hp: int = int(float(sc.hp) * scale)
+	var atk: int = int(float(sc.atk) * scale)
+	var df: int = int(float(sc.def) * scale)
 	if boss:
 		atk = int(float(atk) * 1.15)
+	var spd: int = int(sc.spd)
+	if not enemy and bool(story_bonus.get("first", false)):
+		spd = int(float(spd) * 1.25)
 	var ubt: String = str(c.get("ubt", "single"))
 	var ubv: float = float(c.get("ubv", 2.0))
-	return Unit.new(str(c.id), str(c.name), str(c.ele), str(c.pos), hp, atk, df, int(c.spd), str(c.ub), ubt, ubv, enemy, boss)
+	return Unit.new(str(c.id), str(c.name), str(c.ele), str(c.pos), hp, atk, df, spd, str(c.ub), ubt, ubv, enemy, boss)
 
 func _start_wave(w: int):
 	wave = w
@@ -210,21 +238,31 @@ func _start_wave(w: int):
 		allies.append(u)
 		_build_unit_card(u, i, true)
 
-	# 敌方：随机 5 名，前3后2，末位 Boss
-	var pool = GameData.CHARACTERS.duplicate()
-	pool.shuffle()
-	var efront: Array = []
-	var eback: Array = []
-	for c in pool:
-		if str(c.pos) == "front":
-			efront.append(c)
-		else:
-			eback.append(c)
+	# 敌方：关卡固定阵容（前3后2），末位 Boss；缺位用同位置角色补齐
+	var ids: Array = battle_info.get("enemies", [])
 	var eline: Array = []
-	for i in range(min(3, efront.size())):
-		eline.append(efront[i])
-	for i in range(min(2, eback.size())):
-		eline.append(eback[i])
+	for id in ids:
+		var ec = GameData.get_char(str(id))
+		if not ec.is_empty():
+			eline.append(ec)
+	var need_front: int = 3
+	var need_back: int = 2
+	var have_front: int = 0
+	var have_back: int = 0
+	for c in eline:
+		if str(c.pos) == "front":
+			have_front += 1
+		else:
+			have_back += 1
+	for c in GameData.CHARACTERS:
+		if have_front >= need_front and have_back >= need_back:
+			break
+		if str(c.pos) == "front" and have_front < need_front:
+			eline.append(c)
+			have_front += 1
+		elif str(c.pos) == "back" and have_back < need_back:
+			eline.append(c)
+			have_back += 1
 	for i in range(5):
 		var boss: bool = (i == 4)
 		var eu = _make_unit(eline[i], true, boss)
@@ -371,6 +409,8 @@ func _side_turn(actors: Array[Unit], foes: Array[Unit], is_enemy: bool):
 func _cast_ub(u: Unit, foes: Array[Unit], friends: Array[Unit], is_enemy: bool):
 	_battle_log("%s 释放必杀【%s】！" % [u.name, u.ub])
 	_float_text(u, u.ub, Color(1.0, 0.85, 0.45))
+	SoundManager.play("ub", 0.8 if is_enemy else 1.0)
+	_flash(Color(1.0, 0.92, 0.62, 0.34) if not is_enemy else Color(0.9, 0.4, 0.5, 0.3))
 	await _beat(0.3)
 	var kind: String = u.ubt
 	var power: float = u.ubv
@@ -426,6 +466,7 @@ func _cast_ub(u: Unit, foes: Array[Unit], friends: Array[Unit], is_enemy: bool):
 				_float_text(u, "+%d" % drained, Color(0.4, 0.95, 0.5))
 				_battle_log("%s 吸取了 %d 生命" % [u.name, drained])
 		"heal":
+			SoundManager.play("heal")
 			for e in _alive(foe_list):
 				_do_attack(u, e, power * 0.7, true)
 			var heal: int = int(float(u.atk) * power)
@@ -483,16 +524,24 @@ func _do_attack(att: Unit, def: Unit, mult: float, is_ub: bool):
 	var base: float = float(att.atk) * mult
 	var em: float = GameData.element_multiplier(att.ele, def.ele)
 	var dmg: int = max(1, int(base * em - float(def.eff_def()) * 0.4))
-	if randf() < 0.12:
+	var crit := randf() < 0.12
+	if crit:
 		dmg = int(float(dmg) * 1.6)
+		SoundManager.play("crit")
+	elif not is_ub:
+		SoundManager.play("attack", 0.55)
 	def.hp = max(0, def.hp - dmg)
 	_refresh_bar(def)
 	var col: Color = Color(1, 0.9, 0.5) if is_ub else Color(1, 0.5, 0.45)
 	var mark: String = ""
 	if em > 1.0:
 		mark = " 克制!"
+		col = Color(1.0, 0.95, 0.45)
 	elif em < 1.0:
 		mark = " 抗性"
+		col = Color(0.65, 0.72, 0.82)
+	if crit:
+		col = Color(1.0, 0.72, 0.30)
 	_float_text(def, "-%d%s" % [dmg, mark], col)
 	_battle_log("%s → %s 造成 %d 伤害%s" % [att.name, def.name, dmg, mark])
 	if att.node and def.node:
@@ -530,6 +579,17 @@ func _update_tag(u: Unit):
 		s += " [速]"
 	u.tag.text = s
 
+func _flash(c: Color):
+	var rect := ColorRect.new()
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.color = c
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.z_index = 40
+	add_child(rect)
+	var tw := create_tween()
+	tw.tween_property(rect, "modulate:a", 0.0, 0.35)
+	tw.tween_callback(rect.queue_free)
+
 func _float_text(u: Unit, text: String, color: Color):
 	if not u.node:
 		return
@@ -558,6 +618,7 @@ func _finish_battle():
 	if _alive(allies).is_empty():
 		busy = false
 		_battle_log("全员倒下，战斗失败！可点撤退返回")
+		SoundManager.play("lose")
 		var again := UIUtil.make_button("重新挑战", Vector2(180, 46), Color(0.98, 0.82, 0.45))
 		again.pressed.connect(func(): _start_wave(wave))
 		control_box.add_child(again)
@@ -568,16 +629,70 @@ func _finish_battle():
 		_start_wave(wave + 1)
 		return
 	busy = false
-	_battle_log("全 部 胜 利 ! 获得 500星石 + 2000金币 + 20碎片 + 15材料")
-	SaveManager.data.gem = int(SaveManager.data.get("gem", 0)) + 500
-	SaveManager.data.gold = int(SaveManager.data.get("gold", 0)) + 2000
-	SaveManager.data.shard = int(SaveManager.data.get("shard", 0)) + 20
-	SaveManager.data.material = int(SaveManager.data.get("material", 0)) + 15
+	var mult: float = 1.0 if first_clear else 0.3
+	var rw: Dictionary = {
+		"gem": int(int(battle_info.get("gem", 300)) * mult),
+		"gold": int(int(battle_info.get("gold", 1500)) * mult),
+		"shard": int(int(battle_info.get("shard", 10)) * mult) + int(story_bonus.get("shard", 0)),
+		"material": int(int(battle_info.get("material", 8)) * mult),
+	}
+	last_rewards = rw
+	_battle_log("全 部 胜 利 ! 获得 %d星石 + %d金币 + %d碎片 + %d材料%s" % [
+		int(rw.gem), int(rw.gold), int(rw.shard), int(rw.material),
+		"" if first_clear else "（重打奖励 30%）"])
+	SoundManager.play("win")
+	SaveManager.data.gem = int(SaveManager.data.get("gem", 0)) + int(rw.gem)
+	SaveManager.data.gold = int(SaveManager.data.get("gold", 0)) + int(rw.gold)
+	SaveManager.data.shard = int(SaveManager.data.get("shard", 0)) + int(rw.shard)
+	SaveManager.data.material = int(SaveManager.data.get("material", 0)) + int(rw.material)
 	SaveManager.data.wins = int(SaveManager.data.get("wins", 0)) + 1
+	var cleared: Dictionary = SaveManager.data.get("cleared", {})
+	cleared[str(battle_chapter)] = true
+	SaveManager.data.cleared = cleared
 	SaveManager.save_game()
+	_show_result_panel()
+
+func _show_result_panel():
+	var panel := UIUtil.make_panel(Color(0.06, 0.08, 0.18, 0.97))
+	panel.position = Vector2(410, 200)
+	panel.custom_minimum_size = Vector2(460, 300)
+	panel.z_index = 50
+	add_child(panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	panel.add_child(vb)
+	var head := UIUtil.make_label("战 斗 结 算", 30, Color(0.98, 0.86, 0.5))
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(head)
+	var sub := UIUtil.make_label("第%d章 · %s" % [battle_chapter, str(battle_info.get("name", ""))], 17, Color(0.82, 0.88, 1.0))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(sub)
+	var rows := [
+		"星石  +%d   · 主线首通" % int(last_rewards.get("gem", 0)),
+		"金币  +%d   · 主线首通" % int(last_rewards.get("gold", 0)),
+		"碎片  +%d   · 首通%s" % [int(last_rewards.get("shard", 0)), "+" + str(int(story_bonus.get("shard", 0))) + "剧情" if int(story_bonus.get("shard", 0)) > 0 else ""],
+		"材料  +%d   · 主线首通" % int(last_rewards.get("material", 0)),
+	]
+	if not first_clear:
+		rows = [
+			"星石  +%d   · 重打 30%%" % int(last_rewards.get("gem", 0)),
+			"金币  +%d   · 重打 30%%" % int(last_rewards.get("gold", 0)),
+			"碎片  +%d   · 重打" % int(last_rewards.get("shard", 0)),
+			"材料  +%d   · 重打 30%%" % int(last_rewards.get("material", 0)),
+		]
+	for r in rows:
+		var l := UIUtil.make_label(r, 18, Color(0.92, 0.95, 1.0))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vb.add_child(l)
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(btns)
 	var back := UIUtil.make_button("返回主菜单", Vector2(180, 46), Color(0.55, 0.85, 0.6))
 	back.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
-	control_box.add_child(back)
+	btns.add_child(back)
+	var again := UIUtil.make_button("再打一次", Vector2(150, 46), Color(0.98, 0.82, 0.45))
+	again.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/battle.tscn"))
+	btns.add_child(again)
 
 func _battle_log(t: String):
 	if log_label:

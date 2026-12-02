@@ -10,6 +10,7 @@ var notice_timer: Timer
 func _ready():
 	UIUtil.apply_theme(self, 19)
 	UIUtil.add_background(self, "academy", 0.55)
+	SoundManager.play_bgm("menu")
 
 	var title := UIUtil.make_title("编 队 / 养 成")
 	title.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -101,8 +102,15 @@ func _select(id: String):
 	var ub := UIUtil.make_label("必杀【%s】：%s" % [c.ub, c.ubd], 16, Color(0.9,0.85,0.7))
 	ub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	detail.add_child(ub)
-	var stats := UIUtil.make_label("HP %d   攻 %d   防 %d   速 %d   ·   %s" % [
-		int(c.hp), int(c.atk), int(c.def), int(c.spd), "前卫" if c.pos=="front" else "后卫"], 15, Color(0.78,0.86,1.0))
+	var base_line := UIUtil.make_label("基础   HP %d   攻 %d   防 %d   速 %d" % [
+		int(c.hp), int(c.atk), int(c.def), int(c.spd)], 14, Color(0.62,0.68,0.76))
+	base_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	detail.add_child(base_line)
+	var eff := GameData.effective_stats(id)
+	var stats := UIUtil.make_label("实战   HP %d   攻 %d   防 %d   速 %d   ·   %s   ·   加成 ×%.2f" % [
+		int(eff.get("hp", c.hp)), int(eff.get("atk", c.atk)), int(eff.get("def", c.def)),
+		int(eff.get("spd", c.spd)), "前卫" if c.pos=="front" else "后卫", float(eff.get("scale", 1.0))],
+		16, Color(1.0,0.86,0.52))
 	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	detail.add_child(stats)
 
@@ -128,6 +136,7 @@ func _select(id: String):
 func _notify(t: String):
 	if notice == null:
 		return
+	SoundManager.play("deny" if "不足" in t or "上限" in t else "confirm")
 	notice.text = t
 	notice_timer.start()
 

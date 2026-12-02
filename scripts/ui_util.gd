@@ -71,6 +71,7 @@ func make_button(text: String, min_size := Vector2(220, 54), accent := Color(0.5
 	var f = cn_font()
 	if f:
 		b.add_theme_font_override("font", f)
+	b.pressed.connect(func(): SoundManager.play("click"))
 	return b
 
 func make_panel(bg := Color(0.07, 0.09, 0.18, 0.94)) -> PanelContainer:
