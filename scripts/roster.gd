@@ -22,7 +22,7 @@ func _ready():
 	# 操作提示栏（资源不足 / 操作成功都在这里反馈）
 	notice = UIUtil.make_label("", 18, Color(1.0, 0.85, 0.55))
 	notice.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	notice.position = Vector2(60, 405)
+	notice.position = Vector2(60, 402)
 	notice.custom_minimum_size = Vector2(1160, 24)
 	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(notice)
@@ -42,8 +42,8 @@ func _ready():
 	# 角色列表（左上固定区域 y=195~405，4列滚动）
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	scroll.position = Vector2(60, 195)
-	scroll.custom_minimum_size = Vector2(700, 215)
+	scroll.position = Vector2(60, 192)
+	scroll.custom_minimum_size = Vector2(712, 184)
 	add_child(scroll)
 	var grid := GridContainer.new()
 	grid.columns = 4
@@ -52,8 +52,8 @@ func _ready():
 	# 立绘展示区（右上固定区域）
 	portrait_holder = Control.new()
 	portrait_holder.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	portrait_holder.position = Vector2(800, 195)
-	portrait_holder.custom_minimum_size = Vector2(420, 215)
+	portrait_holder.position = Vector2(800, 192)
+	portrait_holder.custom_minimum_size = Vector2(420, 184)
 	add_child(portrait_holder)
 	for id in SaveManager.data.get("owned", []):
 		var c = GameData.get_char(id)
@@ -64,8 +64,8 @@ func _ready():
 	# 详情面板（下方固定区域 y=425 起，与上方角色列表/立绘分离）
 	detail = VBoxContainer.new()
 	detail.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	detail.position = Vector2(60, 425)
-	detail.custom_minimum_size = Vector2(1160, 195)
+	detail.position = Vector2(60, 430)
+	detail.custom_minimum_size = Vector2(1160, 190)
 	detail.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(detail)
 
@@ -197,12 +197,15 @@ func _toggle_team(id: String):
 	var team: Array = d.get("team", [])
 	if id in team:
 		if team.size() <= 1:
+			_notify("至少保留一名角色上阵")
 			return
 		team.erase(id)
 	else:
 		if team.size() >= 5:
+			_notify("队伍已满，先移出一名角色")
 			return
 		team.append(id)
+	SoundManager.play("confirm")
 	d.team = team
 	SaveManager.save_game()
 	_rebuild_team_bar()

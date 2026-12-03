@@ -137,8 +137,8 @@ func _ready():
 	add_child(log_label)
 
 	control_box = HBoxContainer.new()
-	control_box.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	control_box.position.y = 118
+	control_box.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	control_box.position = Vector2(430, 640)
 	control_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(control_box)
 	pause_btn = UIUtil.make_button("⏸ 暂停", Vector2(150, 48), Color(0.55, 0.75, 0.98))
@@ -148,7 +148,8 @@ func _ready():
 	speed_btn.pressed.connect(func(): _cycle_speed())
 	control_box.add_child(speed_btn)
 
-	UIUtil.add_back_button(self, "◂ 撤退")
+	var retreat := UIUtil.add_back_button(self, "◂ 撤退")
+	retreat.pressed.connect(func(): battle_over = true)
 	_start_wave(1)
 
 func _toggle_pause():
@@ -161,15 +162,22 @@ func _cycle_speed():
 	speed_btn.text = "速度 " + speed_names[speed_idx]
 
 # 按倍速等待；暂停时挂起
+# 战斗结束/场景释放后立刻返回，避免残留协程在已释放节点上写属性
 func _beat(base: float):
 	var t: float = base * speeds[speed_idx]
 	var left: float = t
 	while left > 0.0:
+		if battle_over or not is_instance_valid(self):
+			return
 		if paused:
 			await get_tree().create_timer(0.1).timeout
+			if battle_over or not is_instance_valid(self):
+				return
 			continue
 		var step: float = min(0.1, left)
 		await get_tree().create_timer(step).timeout
+		if battle_over or not is_instance_valid(self):
+			return
 		left -= step
 
 func _make_unit(c: Dictionary, enemy: bool, boss: bool) -> Unit:
@@ -204,6 +212,16 @@ func _start_wave(w: int):
 	var bp := "res://assets/backgrounds/bg_%s.png" % key
 	if battle_bg and ResourceLoader.exists(bp):
 		battle_bg.texture = load(bp) as Texture2D
+		if w > 1:
+			var flash := ColorRect.new()
+			flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+			flash.color = Color(0.6, 0.7, 1.0, 0.35)
+			flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			flash.z_index = 5
+			add_child(flash)
+			var ftw := create_tween()
+			ftw.tween_property(flash, "modulate:a", 0.0, 0.5)
+			ftw.tween_callback(flash.queue_free)
 	battle_over = false
 	for u in allies:
 		if u.node:
@@ -272,8 +290,12 @@ func _start_wave(w: int):
 	wave_label.text = "第 %d / 3 波" % wave
 	turn = 0
 	busy = false
-	paused = false
-	pause_btn.text = "⏸ 暂停"
+	# 跨波保留玩家的暂停/倍速选择，仅在首波重置
+	if w == 1:
+		paused = false
+		speed_idx = 0
+	pause_btn.text = "▶ 继续" if paused else "⏸ 暂停"
+	speed_btn.text = "速度 " + speed_names[speed_idx]
 	_battle_log("第%d波开始！全员自动战斗" % wave)
 	_run_battle()
 
@@ -308,8 +330,13 @@ func _build_unit_card(u: Unit, idx: int, ally: bool):
 	fg.bg_color = Color(0.88, 0.32, 0.30) if u.is_enemy else Color(0.30, 0.80, 0.42)
 	if u.is_boss:
 		fg.bg_color = Color(1.0, 0.55, 0.18)
+	fg.set_corner_radius_all(4)
+	fg.border_width_left = 1
+	fg.border_width_right = 1
+	fg.border_color = Color(1.0, 0.95, 0.85, 0.35)
 	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.18, 0.18, 0.22)
+	bg.bg_color = Color(0.12, 0.13, 0.18, 0.95)
+	bg.set_corner_radius_all(4)
 	hp.add_theme_stylebox_override("fill", fg)
 	hp.add_theme_stylebox_override("background", bg)
 	vb.add_child(hp)
@@ -320,8 +347,10 @@ func _build_unit_card(u: Unit, idx: int, ally: bool):
 	tp.show_percentage = false
 	var tfg := StyleBoxFlat.new()
 	tfg.bg_color = Color(0.45, 0.70, 1.0)
+	tfg.set_corner_radius_all(3)
 	var tbg := StyleBoxFlat.new()
-	tbg.bg_color = Color(0.18, 0.18, 0.22)
+	tbg.bg_color = Color(0.12, 0.13, 0.18, 0.95)
+	tbg.set_corner_radius_all(3)
 	tp.add_theme_stylebox_override("fill", tfg)
 	tp.add_theme_stylebox_override("background", tbg)
 	vb.add_child(tp)
@@ -381,13 +410,19 @@ func _sorted_actors(list: Array[Unit]) -> Array[Unit]:
 # ---- 自动战斗主循环 ----
 func _run_battle():
 	busy = true
-	while not battle_over:
+	while not battle_over and is_instance_valid(self):
 		await _side_turn(allies, enemies, false)
+		if battle_over or not is_instance_valid(self):
+			return
 		if _battle_finished():
 			_finish_battle()
 			return
 		await _beat(0.25)
+		if battle_over or not is_instance_valid(self):
+			return
 		await _side_turn(enemies, allies, true)
+		if battle_over or not is_instance_valid(self):
+			return
 		if _battle_finished():
 			_finish_battle()
 			return
@@ -514,9 +549,11 @@ func _cast_ub(u: Unit, foes: Array[Unit], friends: Array[Unit], is_enemy: bool):
 			var t6: Unit = _pick_target(foe_list)
 			if t6:
 				for hit in range(3):
+					if battle_over or not is_instance_valid(self):
+						return
 					_do_attack(u, t6, power, true)
 					await _beat(0.15)
-					if not t6.alive:
+					if battle_over or not is_instance_valid(self) or not t6.alive:
 						break
 		_:
 			var t7: Unit = _pick_target(foe_list)
@@ -624,9 +661,9 @@ func _refresh_bar(u: Unit):
 	if u.hp_bar:
 		u.hp_bar.value = u.hp
 		if float(u.hp) < float(u.max_hp) * 0.3:
-			var fg := StyleBoxFlat.new()
-			fg.bg_color = Color(0.9, 0.3, 0.3)
-			u.hp_bar.add_theme_stylebox_override("fill", fg)
+			var fg := u.hp_bar.get_theme_stylebox("fill") as StyleBoxFlat
+			if fg != null and fg.bg_color != Color(0.9, 0.3, 0.3):
+				fg.bg_color = Color(0.9, 0.3, 0.3)
 
 func _battle_finished() -> bool:
 	return _alive(enemies).is_empty() or _alive(allies).is_empty()
@@ -636,11 +673,9 @@ func _finish_battle():
 	battle_over = true
 	if _alive(allies).is_empty():
 		busy = false
-		_battle_log("全员倒下，战斗失败！可点撤退返回")
+		_battle_log("全员倒下，战斗失败！可调整编队后重试")
 		SoundManager.play("lose")
-		var again := UIUtil.make_button("重新挑战", Vector2(180, 46), Color(0.98, 0.82, 0.45))
-		again.pressed.connect(func(): _start_wave(wave))
-		control_box.add_child(again)
+		_show_defeat_panel()
 		return
 	if wave < 3:
 		_battle_log("第%d波清空！进入下一波…" % wave)
@@ -671,12 +706,51 @@ func _finish_battle():
 	SaveManager.save_game()
 	_show_result_panel()
 
+func _show_defeat_panel():
+	var panel := UIUtil.make_panel(Color(0.14, 0.06, 0.08, 0.97))
+	panel.position = Vector2(410, 220)
+	panel.custom_minimum_size = Vector2(460, 250)
+	panel.z_index = 50
+	add_child(panel)
+	panel.scale = Vector2(0.86, 0.86)
+	panel.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(panel, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(panel, "modulate:a", 1.0, 0.22)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	panel.add_child(vb)
+	var head := UIUtil.make_label("战 斗 失 败", 30, Color(1.0, 0.62, 0.58))
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(head)
+	var sub := UIUtil.make_label("第%d章 · 第%d波" % [battle_chapter, wave], 17, Color(0.85, 0.82, 0.88))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(sub)
+	var tip := UIUtil.make_label("提示：升级、升星或强化装备可提升战力", 15, Color(0.82, 0.80, 0.72))
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(tip)
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(btns)
+	var retry := UIUtil.make_button("重新挑战", Vector2(170, 46), Color(0.98, 0.82, 0.45))
+	retry.pressed.connect(func(): _start_wave(1))
+	btns.add_child(retry)
+	var roster := UIUtil.make_button("调整编队", Vector2(170, 46), Color(0.55, 0.85, 0.6))
+	roster.pressed.connect(func(): UIUtil.transition_to(self, "res://scenes/roster.tscn"))
+	btns.add_child(roster)
+
 func _show_result_panel():
 	var panel := UIUtil.make_panel(Color(0.06, 0.08, 0.18, 0.97))
 	panel.position = Vector2(410, 200)
 	panel.custom_minimum_size = Vector2(460, 300)
 	panel.z_index = 50
 	add_child(panel)
+	panel.scale = Vector2(0.86, 0.86)
+	panel.modulate.a = 0.0
+	var enter_tw := create_tween()
+	enter_tw.tween_property(panel, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	enter_tw.parallel().tween_property(panel, "modulate:a", 1.0, 0.22)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
 	panel.add_child(vb)
@@ -686,31 +760,24 @@ func _show_result_panel():
 	var sub := UIUtil.make_label("第%d章 · %s" % [battle_chapter, str(battle_info.get("name", ""))], 17, Color(0.82, 0.88, 1.0))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(sub)
+	var tag: String = "主线首通" if first_clear else "重打 30%"
+	var extra_shard: int = int(story_bonus.get("shard", 0))
 	var rows := [
-		"星石  +%d   · 主线首通" % int(last_rewards.get("gem", 0)),
-		"金币  +%d   · 主线首通" % int(last_rewards.get("gold", 0)),
-		"碎片  +%d   · 首通%s" % [int(last_rewards.get("shard", 0)), "+" + str(int(story_bonus.get("shard", 0))) + "剧情" if int(story_bonus.get("shard", 0)) > 0 else ""],
-		"材料  +%d   · 主线首通" % int(last_rewards.get("material", 0)),
+		{"ico": "gem", "text": "星石  +%d   · %s" % [int(last_rewards.get("gem", 0)), tag], "color": Color(0.55, 0.78, 1.0)},
+		{"ico": "coin", "text": "金币  +%d   · %s" % [int(last_rewards.get("gold", 0)), tag], "color": Color(1.0, 0.86, 0.45)},
+		{"ico": "star", "text": "碎片  +%d%s" % [int(last_rewards.get("shard", 0)), ("   · 剧情+" + str(extra_shard)) if extra_shard > 0 else ""], "color": Color(0.92, 0.65, 0.95)},
+		{"ico": "gem", "text": "材料  +%d   · %s" % [int(last_rewards.get("material", 0)), tag], "color": Color(0.62, 0.92, 0.72)},
 	]
-	if not first_clear:
-		rows = [
-			"星石  +%d   · 重打 30%%" % int(last_rewards.get("gem", 0)),
-			"金币  +%d   · 重打 30%%" % int(last_rewards.get("gold", 0)),
-			"碎片  +%d   · 重打" % int(last_rewards.get("shard", 0)),
-			"材料  +%d   · 重打 30%%" % int(last_rewards.get("material", 0)),
-		]
 	for r in rows:
-		var l := UIUtil.make_label(r, 18, Color(0.92, 0.95, 1.0))
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		vb.add_child(l)
+		vb.add_child(UIUtil.make_icon_label(str(r.ico), str(r.text), 18, r.color, r.color))
 	var btns := HBoxContainer.new()
 	btns.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(btns)
-	var back := UIUtil.make_button("返回主菜单", Vector2(180, 46), Color(0.55, 0.85, 0.6))
-	back.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
+	var back := UIUtil.make_button("◂ 返回主菜单", Vector2(180, 46), Color(0.62, 0.72, 0.92))
+	back.pressed.connect(func(): UIUtil.transition_to(self, "res://scenes/main_menu.tscn"))
 	btns.add_child(back)
 	var again := UIUtil.make_button("再打一次", Vector2(150, 46), Color(0.98, 0.82, 0.45))
-	again.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/battle.tscn"))
+	again.pressed.connect(func(): UIUtil.transition_to(self, "res://scenes/battle.tscn"))
 	btns.add_child(again)
 
 func _battle_log(t: String):

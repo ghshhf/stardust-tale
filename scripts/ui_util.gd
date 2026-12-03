@@ -54,7 +54,7 @@ func make_button(text: String, min_size := Vector2(220, 54), accent := Color(0.5
 	b.custom_minimum_size = min_size
 	# 九宫格素材替换纯色块；accent 通过 modulate 保留各按钮色调区分
 	var sb := _nine("spacey_button")
-	sb.modulate_color = Color(accent.r * 0.55 + 0.55, accent.g * 0.55 + 0.55, accent.b * 0.55 + 0.55, 1.0)
+	sb.modulate_color = Color(accent.r * 0.78 + 0.28, accent.g * 0.78 + 0.28, accent.b * 0.78 + 0.28, 1.0)
 	b.add_theme_stylebox_override("normal", sb)
 	var hov := _nine("spacey_button_hovered")
 	hov.modulate_color = sb.modulate_color
@@ -77,13 +77,31 @@ func make_button(text: String, min_size := Vector2(220, 54), accent := Color(0.5
 func make_panel(bg := Color(0.07, 0.09, 0.18, 0.94)) -> PanelContainer:
 	var p := PanelContainer.new()
 	var sb := _nine("spacey_panel", 24.0, 8.0, 24.0, 8.0)
-	sb.modulate_color = Color(0.82, 0.88, 1.0, 0.97)
+	sb.modulate_color = Color(bg.r * 0.35 + 0.68, bg.g * 0.35 + 0.73,
+		bg.b * 0.35 + 0.82, clampf(bg.a + 0.08, 0.0, 1.0))
 	sb.content_margin_left = 18
 	sb.content_margin_right = 18
 	sb.content_margin_top = 16
 	sb.content_margin_bottom = 16
 	p.add_theme_stylebox_override("panel", sb)
 	return p
+
+# 图标 + 文本的行（结算奖励 / 资源说明复用）
+func make_icon_label(icon_name: String, text: String, size := 18,
+		color := Color(0.92, 0.95, 1.0), tint := Color.WHITE) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	var tex := _tex(icon_name)
+	if tex:
+		var ic := TextureRect.new()
+		ic.texture = tex
+		ic.custom_minimum_size = Vector2(22, 22)
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.modulate = tint
+		row.add_child(ic)
+	row.add_child(make_label(text, size, color))
+	return row
 
 func make_label(text: String, size := 20, color := Color(0.93, 0.95, 1.0)) -> Label:
 	var l := Label.new()
@@ -141,7 +159,8 @@ func make_resource_bar(parent: Control, pos: Vector2, width := 1160) -> Control:
 func make_info_panel(bg := Color(0.06, 0.09, 0.20, 0.80)) -> PanelContainer:
 	var p := PanelContainer.new()
 	var sb := _nine("spacey_panel", 24.0, 8.0, 24.0, 8.0)
-	sb.modulate_color = Color(0.78, 0.86, 1.0, 0.85)
+	sb.modulate_color = Color(bg.r * 0.35 + 0.65, bg.g * 0.35 + 0.72,
+		bg.b * 0.35 + 0.82, clampf(bg.a + 0.08, 0.0, 1.0))
 	sb.content_margin_left = 20
 	sb.content_margin_right = 20
 	sb.content_margin_top = 14
@@ -174,11 +193,13 @@ func add_background(parent: Control, scene_key: String, dim := 0.42) -> bool:
 	return true
 
 # 星空渐变背景：铺满的 ColorRect + 星点
-func add_starfield(parent: Control) -> void:
-	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.04, 0.05, 0.12)
-	parent.add_child(bg)
+# with_base=false 时不画不透明底色，可叠加在场景背景图之上
+func add_starfield(parent: Control, with_base := true) -> void:
+	if with_base:
+		var bg := ColorRect.new()
+		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bg.color = Color(0.04, 0.05, 0.12)
+		parent.add_child(bg)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261202
 	for i in range(90):
@@ -190,13 +211,27 @@ func add_starfield(parent: Control) -> void:
 		star.color = Color(0.85, 0.92, 1.0, a)
 		parent.add_child(star)
 
+# 通用场景淡出转场：黑幕渐入 → 切场景，消除瞬切断层
+func transition_to(parent: Control, path: String, duration := 0.22) -> void:
+	var veil := ColorRect.new()
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.color = Color(0.02, 0.03, 0.08)
+	veil.modulate.a = 0.0
+	veil.mouse_filter = Control.MOUSE_FILTER_STOP
+	veil.z_index = 1000
+	parent.add_child(veil)
+	var tw := parent.create_tween()
+	tw.tween_property(veil, "modulate:a", 1.0, duration)
+	tw.tween_callback(func(): parent.get_tree().change_scene_to_file(path))
+
 # 统一的返回键：固定左下角坐标，不依赖锚点，保证任何界面都可见可点
+# 全项目共用同一配色/尺寸，仅文案由调用方指定
 func add_back_button(parent: Control, text := "◂ 返回主菜单") -> Button:
 	var b := make_button(text, Vector2(190, 52), Color(0.62, 0.72, 0.92))
 	b.position = Vector2(30, 636)
 	b.z_index = 100  # 永远在最上层，不被面板遮挡
 	parent.add_child(b)
-	b.pressed.connect(func(): parent.get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
+	b.pressed.connect(func(): transition_to(parent, "res://scenes/main_menu.tscn"))
 	return b
 
 # 角色立绘：走 Godot 标准资源导入（load）

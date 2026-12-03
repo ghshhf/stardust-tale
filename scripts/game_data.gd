@@ -60,6 +60,19 @@ const CHARACTERS := [
 	{"id":"r60", "name":"金城 凛音", "ele":"火", "pos":"front", "rar":4, "hp":1260, "atk":212, "def":126, "spd":100, "ub":"赤焰斩击", "ubd":"火属性单体伤害并灼烧", "ubt":"burn", "ubv":2.0},
 	{"id":"r61", "name":"紫苑 莉莉姆", "ele":"暗", "pos":"back", "rar":5, "hp":960, "atk":244, "def":98, "spd":118, "ub":"幽夜魔奏", "ubd":"暗属性全体高伤", "ubt":"aoe", "ubv":2.0},
 	{"id":"r62", "name":"雪城 美羽", "ele":"光", "pos":"back", "rar":4, "hp":980, "atk":230, "def":94, "spd":108, "ub":"暖阳低语", "ubd":"光属性伤害并回复全队", "ubt":"heal", "ubv":1.6},
+	# ===== 第3批手机图精选立绘（r63~r74，六属性各前后卫1名） =====
+	{"id":"r63", "name":"橘 日向",   "ele":"火", "pos":"front", "rar":4, "hp":1260, "atk":210, "def":128, "spd":102, "ub":"烈阳向日葵", "ubd":"火属性全体伤害并附加灼烧", "ubt":"burn", "ubv":1.9},
+	{"id":"r64", "name":"花咲 铃音", "ele":"光", "pos":"back",  "rar":5, "hp":1000, "atk":238, "def":100, "spd":114, "ub":"繁花圣咏", "ubd":"光属性伤害并回复全队生命", "ubt":"heal", "ubv":1.7},
+	{"id":"r65", "name":"白鹭 汐",   "ele":"水", "pos":"front", "rar":4, "hp":1320, "atk":180, "def":150, "spd":92,  "ub":"澄澈之盾", "ubd":"水属性伤害并提升己方防御", "ubt":"defup", "ubv":0.55},
+	{"id":"r66", "name":"苍井 小鸟", "ele":"风", "pos":"back",  "rar":3, "hp":940,  "atk":220, "def":90,  "spd":120, "ub":"风之轻语", "ubd":"风属性全体伤害并加速", "ubt":"speedup", "ubv":1.5},
+	{"id":"r67", "name":"夜见 玛琳", "ele":"暗", "pos":"back",  "rar":4, "hp":960,  "atk":232, "def":94,  "spd":116, "ub":"静夜旋律", "ubd":"暗属性伤害并吸取生命", "ubt":"drain", "ubv":2.2},
+	{"id":"r68", "name":"红莲 美咲", "ele":"火", "pos":"back",  "rar":4, "hp":950,  "atk":234, "def":92,  "spd":110, "ub":"绯色焰火", "ubd":"火属性全体伤害", "ubt":"aoe", "ubv":1.9},
+	{"id":"r69", "name":"兔月 绫",   "ele":"光", "pos":"front", "rar":5, "hp":1300, "atk":222, "def":142, "spd":106, "ub":"月光跃击", "ubd":"光属性单体极高伤害", "ubt":"single", "ubv":2.8},
+	{"id":"r70", "name":"墨鸦 澪",   "ele":"土", "pos":"back",  "rar":3, "hp":1000, "atk":200, "def":110, "spd":86,  "ub":"墨影束缚", "ubd":"土属性伤害并使敌方眩晕", "ubt":"stun", "ubv":2.0},
+	{"id":"r71", "name":"炼狱 炎",   "ele":"暗", "pos":"front", "rar":4, "hp":1240, "atk":228, "def":124, "spd":108, "ub":"焚世黑炎", "ubd":"暗属性伤害并残血斩", "ubt":"execute", "ubv":2.4},
+	{"id":"r72", "name":"若叶 翠",   "ele":"风", "pos":"front", "rar":4, "hp":1180, "atk":196, "def":122, "spd":114, "ub":"翠风连斩", "ubd":"风属性多段攻击", "ubt":"multi", "ubv":0.92},
+	{"id":"r73", "name":"钢铁 艾妲", "ele":"土", "pos":"front", "rar":4, "hp":1520, "atk":160, "def":196, "spd":76,  "ub":"大地铠甲", "ubd":"大幅提升己方全体防御", "ubt":"defup", "ubv":0.55},
+	{"id":"r74", "name":"白纱 姬",   "ele":"水", "pos":"back",  "rar":3, "hp":930,  "atk":218, "def":90,  "spd":104, "ub":"水镜祝福", "ubd":"水属性伤害并回复前卫", "ubt":"heal", "ubv":1.5},
 ]
 
 # 属性克制倍率：克制=1.5，被克=0.75，其余=1.0

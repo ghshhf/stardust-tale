@@ -20,7 +20,6 @@ const CAUTIOUS_FLAGS := ["cautious", "record", "lure", "cover", "treasure", "gua
 
 func _ready():
 	UIUtil.apply_theme(self, 20)
-	UIUtil.add_starfield(self)
 	SoundManager.play_bgm("menu")
 	chapter = int(SaveManager.data.get("chapter", 1))
 	data = StoryData.chapter_data(chapter)
@@ -36,6 +35,7 @@ func _ready():
 		bg.texture = load(bp) as Texture2D
 		bg.modulate = Color(0.55, 0.58, 0.68)
 	add_child(bg)
+	UIUtil.add_starfield(self, false)  # 星点叠在背景图之上，不再被完全遮住
 
 	# 标题（章节名，固定坐标）
 	var title := UIUtil.make_title(str(data.get("title", "第 %d 章" % chapter)))
@@ -178,6 +178,8 @@ func _show_choices():
 		var od: Dictionary = o
 		var b := UIUtil.make_button(str(od.get("text", "")), Vector2(620, 48))
 		b.add_theme_font_size_override("font_size", 17)
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.custom_minimum_size = Vector2(620, 48)
 		var captured: Dictionary = od
 		b.pressed.connect(func(): _choose(captured))
 		choices_box.add_child(b)
@@ -187,8 +189,9 @@ func _choose(o: Dictionary):
 	SaveManager.data.shard = int(SaveManager.data.get("shard", 0)) + int(o.get("shard", 0))
 	var flags: Dictionary = SaveManager.data.get("story_flags", {})
 	var flag_key: String = str(o.get("flag", ""))
-	flags[flag_key] = true
-	SaveManager.data.story_flags = flags
+	if flag_key != "":
+		flags[flag_key] = true
+		SaveManager.data.story_flags = flags
 	# 剧情选择转化为战斗加成：进攻类先手，稳健类额外碎片
 	var bonus: Dictionary = {"flag": flag_key, "first": false, "shard": 0, "label": "无"}
 	if flag_key in BRAVE_FLAGS:
@@ -216,11 +219,11 @@ func _choose(o: Dictionary):
 		go.pressed.connect(func():
 			SaveManager.data["pending_battle"] = cleared_ch
 			SaveManager.save_game()
-			get_tree().change_scene_to_file("res://scenes/battle.tscn"))
+			UIUtil.transition_to(self, "res://scenes/battle.tscn"))
 		choices_box.add_child(go)
 	else:
 		speaker_label.text = "暂缓"
 		text_label.text = "你选择了观望。剧情停在这一章，可以随时重来。"
 		var again := UIUtil.make_button("重温本章", Vector2(200, 50))
-		again.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/story.tscn"))
+		again.pressed.connect(func(): UIUtil.transition_to(self, "res://scenes/story.tscn"))
 		choices_box.add_child(again)

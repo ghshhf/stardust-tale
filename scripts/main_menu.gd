@@ -69,16 +69,16 @@ func _ready():
 		dlg.dialog_text = "确定清空全部进度并重新开始？此操作不可撤销。"
 		dlg.confirmed.connect(func():
 			SaveManager.reset_game()
-			get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
+			UIUtil.transition_to(self, "res://scenes/main_menu.tscn"))
 		add_child(dlg)
 		dlg.popup_centered())
 	add_child(reset_btn)
 
 	# 底部提示（固定坐标）
 	var foot := UIUtil.make_label("提示：主线战斗胜利可获得星石，用于召唤新角色。进度自动保存在本机。", 15, Color(0.62, 0.70, 0.88))
-	foot.position = Vector2(90, 680)
+	foot.position = Vector2(90, 690)
 	foot.custom_minimum_size = Vector2(960, 24)
 	add_child(foot)
 
 func _goto(path: String):
-	get_tree().change_scene_to_file(path)
+	UIUtil.transition_to(self, path)
