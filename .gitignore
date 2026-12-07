@@ -1,7 +1,7 @@
 # Godot 本地缓存与编辑器状态（clone 后用 --import 自动重建）
 .godot/
 
-# 过程截图工具（非游戏内容）
+# 过程截图与临时验证产物（非游戏内容）
 _shot.py
 _shot2.py
 _shot3.py
@@ -9,6 +9,11 @@ _smoke.py
 _*.txt
 _*.log
 _*.png
+_*.png.import
+_*.gd
+_*.gd.uid
+_*.tscn
+_*.py
 
 # 系统杂项
 Thumbs.db

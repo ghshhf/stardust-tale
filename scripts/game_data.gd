@@ -109,10 +109,10 @@ func effective_stats(id: String) -> Dictionary:
 	var c := get_char(id)
 	if c.is_empty():
 		return {}
-	var lv: int = SaveManager.level_of(id)
-	var st: int = SaveManager.star_of(id)
-	var eq: int = int(SaveManager.data.get("equip", {}).get(id, 0))
-	var bond: int = int(SaveManager.data.get("bond", {}).get(id, 0))
+	var lv: int = mini(SaveManager.level_of(id), SaveManager.MAX_LV)
+	var st: int = mini(SaveManager.star_of(id), SaveManager.MAX_STAR)
+	var eq: int = mini(int(SaveManager.data.get("equip", {}).get(id, 0)), SaveManager.MAX_EQ)
+	var bond: int = mini(int(SaveManager.data.get("bond", {}).get(id, 0)), SaveManager.MAX_BOND)
 	var scale: float = 1.0 + float(lv - 1) * 0.06 + float(st - 1) * 0.10 + float(eq) * 0.05 + float(bond) * 0.015
 	return {
 		"hp": int(float(c.hp) * scale),

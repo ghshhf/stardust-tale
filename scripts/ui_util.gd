@@ -12,6 +12,12 @@ func cn_font() -> FontFile:
 		if FileAccess.file_exists(p):
 			var f := FontFile.new()
 			f.load_dynamic_font(p)
+			# 雅黑缺 ◂ ♪ ⏸ ▶ ⚔ ✚ ◈ 等符号字形，会渲染成方框
+			# 挂 Windows 自带 Segoe UI Symbol 作回退，一次修全项目图标
+			if FileAccess.file_exists("C:/Windows/Fonts/seguisym.ttf"):
+				var sym := FontFile.new()
+				sym.load_dynamic_font("C:/Windows/Fonts/seguisym.ttf")
+				f.fallbacks = [sym]
 			_font = f
 			break
 	return _font
@@ -83,6 +89,125 @@ func make_panel(bg := Color(0.07, 0.09, 0.18, 0.94)) -> PanelContainer:
 	sb.content_margin_right = 18
 	sb.content_margin_top = 16
 	sb.content_margin_bottom = 16
+	p.add_theme_stylebox_override("panel", sb)
+	return p
+
+# ---------- 深境之塔：图标资源与图标卡片 ----------
+var _tower_tex: Dictionary = {}
+
+func tower_icon(kind: String, id: String) -> Texture2D:
+	var key: String = kind + "|" + id
+	if _tower_tex.has(key):
+		return _tower_tex[key]
+	var p := "res://assets/tower/%s_%s.png" % [kind, id]
+	var t: Texture2D = null
+	if ResourceLoader.exists(p):
+		t = load(p) as Texture2D
+	_tower_tex[key] = t
+	return t
+
+func _icon_rect(kind: String, id: String, icon_size: Vector2) -> TextureRect:
+	var tex := tower_icon(kind, id)
+	if tex == null:
+		return null
+	var ic := TextureRect.new()
+	ic.texture = tex
+	ic.custom_minimum_size = icon_size
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return ic
+
+func _accent_nine(tex_name: String, accent: Color) -> StyleBoxTexture:
+	var sb := _nine(tex_name)
+	# 压到偏深的底（只保留 1/3 色相），否则不同命途卡片亮度差太大、看着像选中态
+	sb.modulate_color = Color(accent.r * 0.34 + 0.12, accent.g * 0.34 + 0.14,
+		accent.b * 0.34 + 0.20, 1.0)
+	return sb
+
+# 竖排图标卡（选命途用）：图标在上，标题与副标题在下
+func make_icon_card(kind: String, id: String, title: String, sub: String,
+		card_size: Vector2, accent: Color, icon_size := Vector2(76, 76)) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = card_size
+	b.focus_mode = Control.FOCUS_NONE
+	var sb := _accent_nine("spacey_button", accent)
+	b.add_theme_stylebox_override("normal", sb)
+	var hov := _accent_nine("spacey_button_hovered", accent)
+	b.add_theme_stylebox_override("hover", hov)
+	var pr := _accent_nine("spacey_button_pressed", accent)
+	b.add_theme_stylebox_override("pressed", pr)
+	b.pressed.connect(func(): SoundManager.play("click"))
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 3)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(v)
+	var ic := _icon_rect(kind, id, icon_size)
+	if ic:
+		v.add_child(ic)
+	var tl := make_label(title, 19, accent.lightened(0.22))
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(tl)
+	if sub != "":
+		var sl := make_label(sub, 12, Color(0.84, 0.90, 1.0))
+		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(sl)
+	return b
+
+# 横排图标按钮（地图节点/商店条目）：图标在左，标题与说明在右
+func make_icon_button(kind: String, id: String, title: String, sub: String,
+		btn_size: Vector2, accent: Color, icon_size := Vector2(48, 48)) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = btn_size
+	b.focus_mode = Control.FOCUS_NONE
+	var sb := _accent_nine("spacey_button", accent)
+	b.add_theme_stylebox_override("normal", sb)
+	var hov := _accent_nine("spacey_button_hovered", accent)
+	b.add_theme_stylebox_override("hover", hov)
+	var pr := _accent_nine("spacey_button_pressed", accent)
+	b.add_theme_stylebox_override("pressed", pr)
+	b.pressed.connect(func(): SoundManager.play("click"))
+	var hb := HBoxContainer.new()
+	hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 8)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(hb)
+	var ic := _icon_rect(kind, id, icon_size)
+	if ic:
+		hb.add_child(ic)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 1)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(v)
+	var tl := make_label(title, 18, accent.lightened(0.22))
+	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(tl)
+	if sub != "":
+		var sl := make_label(sub, 12, Color(0.84, 0.90, 1.0))
+		sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(sl)
+	return b
+
+# 实底卡片：塔的界面背景对比强，九宫格半透明底会糊进背景，这里用不透明底保证边界
+func make_solid_panel(bg := Color(0.05, 0.065, 0.14, 0.96), border := Color(0.42, 0.52, 0.78, 0.45)) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(10)
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 12
 	p.add_theme_stylebox_override("panel", sb)
 	return p
 
@@ -171,7 +296,10 @@ func make_info_panel(bg := Color(0.06, 0.09, 0.20, 0.80)) -> PanelContainer:
 # 场景背景：铺满背景图 + 半透明遮罩保证文字可读
 # scene_key 对应 res://assets/backgrounds/bg_<scene_key>.png
 func add_background(parent: Control, scene_key: String, dim := 0.42) -> bool:
-	var path := "res://assets/backgrounds/bg_%s.png" % scene_key
+	return add_backdrop(parent, "res://assets/backgrounds/bg_%s.png" % scene_key, dim)
+
+# 任意路径背景（塔等独立素材目录用）
+func add_backdrop(parent: Control, path: String, dim := 0.42) -> bool:
 	if not ResourceLoader.exists(path):
 		return false
 	var tex := load(path) as Texture2D
@@ -259,6 +387,85 @@ func make_portrait(role_id: String, size := Vector2(300, 400)) -> TextureRect:
 	if tex:
 		tr.texture = tex
 	return tr
+
+# ---------- 主页（公主链接风格）组件 ----------
+
+# 圆形裁切图标：把方形素材裁成圆，避免生图背景的方角漏到界面上
+func round_icon(tex: Texture2D, size: float, keep_aspect := true) -> TextureRect:
+	var tr := TextureRect.new()
+	# 顺序要紧：先定 expand_mode，再设尺寸。否则 texture 会把最小尺寸顶成原图大小，
+	# 后设的 size 会被夹回 384 这类原图尺寸，图标就变成巨图。
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED if keep_aspect else TextureRect.STRETCH_SCALE
+	tr.texture = tex
+	tr.custom_minimum_size = Vector2(size, size)
+	tr.size = Vector2(size, size)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = "shader_type canvas_item;\nvoid fragment() {\n\tfloat d = length(UV - vec2(0.5));\n\tCOLOR.a *= smoothstep(0.502, 0.492, d);\n}"
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	tr.material = mat
+	return tr
+
+# 圆形边框底座（头像圈 / 图标圈）：纯 StyleBoxFlat 圆角，无需素材
+func make_circle(size: float, bg := Color(0.08, 0.10, 0.20, 0.72),
+		border := Color(0.98, 0.86, 0.55, 0.95), border_w := 2) -> Panel:
+	var p := Panel.new()
+	p.custom_minimum_size = Vector2(size, size)
+	p.size = Vector2(size, size)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(int(size / 2.0))
+	sb.border_color = border
+	sb.set_border_width_all(border_w)
+	p.add_theme_stylebox_override("panel", sb)
+	return p
+
+# 整块渐隐遮罩：dir 为渐变方向（Vector2(0,0)→(0,1) 表示自上而下）
+func make_fade(from_c: Color, to_c: Color, p_from := Vector2(0, 0), p_to := Vector2(0, 1)) -> TextureRect:
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 1.0])
+	g.colors = PackedColorArray([from_c, to_c])
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.width = 8
+	gt.height = 256
+	gt.fill_from = p_from
+	gt.fill_to = p_to
+	var tr := TextureRect.new()
+	tr.texture = gt
+	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return tr
+
+# 描边文字：亮色插画背景上必须带深色描边才读得清
+func make_outlined_label(text: String, size := 20, color := Color.WHITE,
+		outline := 5, outline_color := Color(0.22, 0.08, 0.16, 0.92)) -> Label:
+	var l := make_label(text, size, color)
+	l.add_theme_color_override("font_outline_color", outline_color)
+	l.add_theme_constant_override("outline_size", outline)
+	return l
+
+# 半透明药丸底（顶部货币条 / 状态标签）
+func make_pill(bg := Color(0.10, 0.12, 0.24, 0.66), radius := 16,
+		border := Color(0.85, 0.88, 1.0, 0.22)) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(radius)
+	if border.a > 0.0:
+		sb.border_color = border
+		sb.set_border_width_all(1)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
+	p.add_theme_stylebox_override("panel", sb)
+	return p
 
 # 标题发光字
 func make_title(text: String) -> Label:

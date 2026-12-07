@@ -7,9 +7,11 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 [autoload]
 GameData="*res://scripts/game_data.gd"
 StoryData="*res://scripts/story_data.gd"
+CodexData="*res://scripts/codex_data.gd"
 SaveManager="*res://scripts/save_manager.gd"
 UIUtil="*res://scripts/ui_util.gd"
 SoundManager="*res://scripts/sound_manager.gd"
+TowerData="*res://scripts/tower_data.gd"
 
 [display]
 window/size/viewport_width=1280

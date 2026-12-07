@@ -142,6 +142,9 @@ func _notify(t: String):
 
 func _upgrade(id: String):
 	var d = SaveManager.data
+	if SaveManager.level_of(id) >= SaveManager.MAX_LV:
+		_notify("已达等级上限 Lv.%d" % SaveManager.MAX_LV)
+		return
 	if int(d.get("gold",0)) < 2000:
 		_notify("金币不足 · 去战斗获取")
 		return
@@ -154,6 +157,9 @@ func _upgrade(id: String):
 
 func _upgrade_star(id: String):
 	var d = SaveManager.data
+	if SaveManager.star_of(id) >= SaveManager.MAX_STAR:
+		_notify("已达星级上限 %d★" % SaveManager.MAX_STAR)
+		return
 	if int(d.get("shard",0)) < 30:
 		_notify("碎片不足 · 去战斗获取")
 		return
@@ -166,11 +172,14 @@ func _upgrade_star(id: String):
 
 func _equip_up(id: String):
 	var d = SaveManager.data
+	var eq: Dictionary = d.get("equip", {})
+	if int(eq.get(id, 0)) >= SaveManager.MAX_EQ:
+		_notify("装备已满强化 +%d" % SaveManager.MAX_EQ)
+		return
 	if int(d.get("material",0)) < 5:
 		_notify("材料不足 · 去战斗获取")
 		return
 	d.material = int(d.material) - 5
-	var eq: Dictionary = d.get("equip", {})
 	eq[id] = int(eq.get(id, 0)) + 1
 	d.equip = eq
 	SaveManager.save_game()
@@ -180,12 +189,16 @@ func _equip_up(id: String):
 
 func _gift(id: String):
 	var d = SaveManager.data
+	var bond: Dictionary = d.get("bond", {})
+	# 好感满额后不能再扣金币（此前会白花 1000 金币换 0 好感）
+	if int(bond.get(id, 0)) >= SaveManager.MAX_BOND:
+		_notify("好感已满 %d · 无需再送" % SaveManager.MAX_BOND)
+		return
 	if int(d.get("gold",0)) < 1000:
 		_notify("金币不足 · 去战斗获取")
 		return
 	d.gold = int(d.gold) - 1000
-	var bond: Dictionary = d.get("bond", {})
-	bond[id] = min(20, int(bond.get(id, 0)) + 1)
+	bond[id] = min(SaveManager.MAX_BOND, int(bond.get(id, 0)) + 1)
 	d.bond = bond
 	SaveManager.save_game()
 	_update_res()
