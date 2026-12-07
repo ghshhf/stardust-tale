@@ -1,9 +1,15 @@
 extends Control
 
+# 召唤演出视频：Godot 核心只支持 Ogg Theora，走运行时加载（不经导入流程）
+const VIDEO_NORMAL := "res://assets/video/summon_normal.ogv"
+const VIDEO_RARE := "res://assets/video/summon_rare.ogv"
+const VIDEO_MAX_SEC := 9.0
+
 var result_label: Label
 var card_box: HBoxContainer
 var one_btn: Button
 var ten_btn: Button
+var _skip_video := false
 
 func _ready():
 	UIUtil.apply_theme(self, 20)
@@ -16,7 +22,7 @@ func _ready():
 	add_child(title)
 
 	var d = SaveManager.data
-	var gem_lbl := UIUtil.make_label("星石：%d    5星保底：%d/90    （十连必出4星以上）" % [int(d.get("gem",0)), int(d.get("pity5",0))], 18, Color(0.85,0.9,1.0))
+	var gem_lbl := UIUtil.make_label(_gem_line(), 18, Color(0.85,0.9,1.0))
 	gem_lbl.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	gem_lbl.position.y = 125
 	gem_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -67,11 +73,33 @@ func do_gacha(times: int):
 	for c in card_box.get_children():
 		c.queue_free()
 
+	# 抽前记录已有角色，用于区分"新角色"与"重复转化碎片"
+	var owned_before: Dictionary = {}
+	for oid in SaveManager.data.get("owned", []):
+		owned_before[str(oid)] = true
+	var new_cnt := 0
+	var dup_shard := 0
+
 	var got: Array[Dictionary] = []
 	for i in range(times):
 		var c = roll_one()
 		got.append(c)
-		show_card(c, i)
+		var cid: String = str(c.id)
+		if not owned_before.has(cid):
+			owned_before[cid] = true
+			new_cnt += 1
+		else:
+			var rr: int = int(c.rar)
+			dup_shard += 8 if rr <= 3 else (15 if rr == 4 else 30)
+
+	# 先算出本次最高稀有度，据此选演出视频，播完再翻牌
+	var pre_top := 0
+	for c in got:
+		pre_top = maxi(pre_top, int(c.rar))
+	await _play_summon_video(pre_top >= 5)
+
+	for i in range(got.size()):
+		show_card(got[i], i)
 	# 逐张翻牌：从隐藏缩放到位，单抽也走同一演出
 	for i in range(card_box.get_child_count()):
 		var card := card_box.get_child(i)
@@ -100,9 +128,49 @@ func do_gacha(times: int):
 			summary += "%d★×%d  " % [r, int(counts[r])]
 	if not highlights.is_empty():
 		summary += "\n" + "  ".join(highlights)
+	var extra: Array = []
+	if new_cnt > 0:
+		extra.append("新角色 %d 名" % new_cnt)
+	if dup_shard > 0:
+		extra.append("重复转化碎片 +%d" % dup_shard)
+	if not extra.is_empty():
+		summary += "\n" + "　·　".join(extra)
 	result_label.text = summary
 	SaveManager.save_game()
 	_update_gem()
+
+# 召唤演出：全屏播 Theora 视频，播完或被点击跳过再翻牌
+func _play_summon_video(rare: bool) -> void:
+	# 设置里关掉演出就直接翻牌
+	if not bool(SaveManager.data.get("cutscene", true)):
+		return
+	var abs_path := ProjectSettings.globalize_path(VIDEO_RARE if rare else VIDEO_NORMAL)
+	if not FileAccess.file_exists(abs_path):
+		return
+	var vs := VideoStreamTheora.new()
+	vs.file = abs_path
+	var player := VideoStreamPlayer.new()
+	player.stream = vs
+	player.expand = true
+	player.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	player.mouse_filter = Control.MOUSE_FILTER_STOP
+	_skip_video = false
+	player.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed:
+			_skip_video = true)
+	add_child(player)
+	one_btn.disabled = true
+	ten_btn.disabled = true
+	result_label.text = ""
+	player.play()
+	var t := 0.0
+	while player.is_playing() and not _skip_video and t < VIDEO_MAX_SEC:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	player.stop()
+	player.queue_free()
+	one_btn.disabled = false
+	ten_btn.disabled = false
 
 func roll_one() -> Dictionary:
 	var d = SaveManager.data
@@ -156,7 +224,15 @@ func show_card(c: Dictionary, idx: int):
 	panel.custom_minimum_size = Vector2(118, 232)
 	card_box.add_child(panel)
 
+# 资源与保底状态：把计数说成"还差几抽"，比 37/90 直观
+func _gem_line() -> String:
+	var d = SaveManager.data
+	return "星石 %d　·　距 5★ 保底还差 %d 抽　·　距 4★ 保底还差 %d 抽　·　十连必出 4★ 以上" % [
+		int(d.get("gem", 0)),
+		maxi(90 - int(d.get("pity5", 0)), 1),
+		maxi(10 - int(d.get("pity4", 0)), 1)]
+
 func _update_gem():
 	var lbl = get_node_or_null("GemLabel")
 	if lbl:
-		lbl.text = "星石：%d    5星保底：%d/90    （十连必出4星以上）" % [int(SaveManager.data.get("gem",0)), int(SaveManager.data.get("pity5",0))]
+		lbl.text = _gem_line()
