@@ -21,6 +21,7 @@ class Unit:
 	var spd: int = 100
 	var is_enemy: bool = false
 	var is_boss: bool = false
+	var portrait_id: String = ""  # 专属立绘 id（Boss 用 boss01~boss10），空则回退到角色 id
 	var burn_turns: int = 0
 	var burn_dmg: int = 0
 	var stun_turns: int = 0
@@ -33,7 +34,7 @@ class Unit:
 	var tag: Label = null
 	var alive: bool = true
 
-	func _init(_id: String, _name: String, _ele: String, _pos: String, _hp: int, _atk: int, _df: int, _spd: int, _ub: String, _ubt: String, _ubv: float, _enemy: bool, _boss: bool):
+	func _init(_id: String, _name: String, _ele: String, _pos: String, _hp: int, _atk: int, _df: int, _spd: int, _ub: String, _ubt: String, _ubv: float, _enemy: bool, _boss: bool, _portrait_id: String = ""):
 		id = _id
 		name = _name
 		ele = _ele
@@ -48,6 +49,7 @@ class Unit:
 		ubv = _ubv
 		is_enemy = _enemy
 		is_boss = _boss
+		portrait_id = _portrait_id
 
 	func eff_def() -> int:
 		var d: float = float(defense)
@@ -84,20 +86,50 @@ var first_clear: bool = true
 var last_rewards: Dictionary = {}
 var story_bonus: Dictionary = {}
 var bonus_label: Label
+# 深境之塔：局内祝福加成（从 TowerData 读取，仅本场生效）
+var tower_buff: Dictionary = {}
+var tower_mode: bool = false
+var tower_won: bool = false
+var tower_floor: int = 1
+var tower_kind: String = "battle"
+var bless_btn: Button
+var bless_panel: Control
+var training_mode: bool = false
 
 func _ready():
 	UIUtil.apply_theme(self, 18)
 	SoundManager.play_bgm("battle")
+	# 套用设置里的默认倍速（0=×1 1=×2 2=×4）
+	speed_idx = clampi(int(SaveManager.data.get("battle_speed", 0)), 0, speeds.size() - 1)
 	battle_chapter = int(SaveManager.data.get("pending_battle", 0))
+	# 消费式读取：剧情战斗的章节号读完即清，否则会长期残留，
+	# 导致训练场/重进战斗永远锁在那一章并重复发首通奖励
+	if battle_chapter >= 1:
+		SaveManager.data["pending_battle"] = 0
 	if battle_chapter < 1:
 		battle_chapter = int(SaveManager.data.get("chapter", 1))
 	if battle_chapter < 1:
 		battle_chapter = 1
+	training_mode = bool(SaveManager.data.get("battle_training", false))
+	SaveManager.data["battle_training"] = false
 	battle_info = StoryData.battle_data(battle_chapter)
 	battle_diff = float(battle_info.get("diff", 1.0))
 	var cleared: Dictionary = SaveManager.data.get("cleared", {})
-	first_clear = not bool(cleared.get(str(battle_chapter), false))
+	first_clear = (not training_mode) and (not bool(cleared.get(str(battle_chapter), false)))
 	story_bonus = SaveManager.data.get("battle_bonus", {})
+	# 塔内战斗优先判定：阵容章节与难度都走塔的规则，不借用主线 pending_battle 字段
+	tower_mode = TowerData.is_active() and bool(TowerData.run.get("battle_pending", false))
+	if tower_mode:
+		tower_buff = TowerData.accumulated()
+		tower_floor = int(TowerData.run.get("battle_wave", 1))
+		tower_kind = str(TowerData.run.get("battle_kind", "battle"))
+		battle_chapter = int(TowerData.run.get("battle_chapter", 0))
+		if battle_chapter < 1:
+			battle_chapter = TowerData.enemy_chapter(tower_floor, tower_kind)
+		battle_info = StoryData.battle_data(battle_chapter)
+		battle_diff = 1.0  # 塔内自适应：进波时按双方真实战力换算，见 _tower_enemy_scale
+		story_bonus = {}
+		first_clear = false  # 塔内战斗不走主线首通奖励
 	# 自建背景节点（按波次换纹理：竞技场 → 水晶洞窟 → 王座）
 	battle_bg = TextureRect.new()
 	battle_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -110,7 +142,13 @@ func _ready():
 	veil.color = Color(0.03, 0.04, 0.10, 0.5)
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(veil)
-	var title := UIUtil.make_label("第%d章 · %s" % [battle_chapter, str(battle_info.get("name", "5v5 自动战斗"))], 28, Color(0.98, 0.9, 0.55))
+	var head := "第%d章 · %s" % [battle_chapter, str(battle_info.get("name", "5v5 自动战斗"))]
+	if tower_mode:
+		var kn := {"battle": "战斗", "elite": "精英", "boss": "塔主"}
+		var asc_v: int = int(TowerData.run.get("asc", 0))
+		var asc_txt: String = (" · " + TowerData.asc_name(asc_v)) if asc_v > 0 else ""
+		head = "深境之塔 · 第 %d 层 · %s%s" % [tower_floor, str(kn.get(tower_kind, "战斗")), asc_txt]
+	var title := UIUtil.make_label(head, 28, Color(0.98, 0.9, 0.55))
 	title.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	title.position.y = 16
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -144,13 +182,99 @@ func _ready():
 	pause_btn = UIUtil.make_button("⏸ 暂停", Vector2(150, 48), Color(0.55, 0.75, 0.98))
 	pause_btn.pressed.connect(func(): _toggle_pause())
 	control_box.add_child(pause_btn)
-	speed_btn = UIUtil.make_button("速度 ×1", Vector2(150, 48), Color(0.98, 0.82, 0.45))
+	speed_btn = UIUtil.make_button("速度 " + speed_names[speed_idx], Vector2(150, 48), Color(0.98, 0.82, 0.45))
 	speed_btn.pressed.connect(func(): _cycle_speed())
 	control_box.add_child(speed_btn)
 
 	var retreat := UIUtil.add_back_button(self, "◂ 撤退")
-	retreat.pressed.connect(func(): battle_over = true)
+	retreat.pressed.connect(func():
+		battle_over = true
+		if tower_mode and TowerData.is_active():
+			TowerData.finish_run(false))
+	# 塔内：战斗中随时查看本局构筑
+	if tower_mode:
+		bless_btn = UIUtil.make_button("◈ 祝福", Vector2(150, 48), Color(0.72, 0.62, 0.98))
+		bless_btn.position = Vector2(1090, 640)
+		bless_btn.pressed.connect(func(): _toggle_bless_panel())
+		add_child(bless_btn)
 	_start_wave(1)
+
+# 塔内构筑一览（不暂停战斗，纯查看）
+func _toggle_bless_panel():
+	if bless_panel != null and is_instance_valid(bless_panel):
+		bless_panel.queue_free()
+		bless_panel = null
+		return
+	if not tower_mode or not TowerData.is_active():
+		return
+	SoundManager.play("click")
+	bless_panel = Control.new()
+	bless_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bless_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bless_panel)
+	var p := UIUtil.make_panel(Color(0.05, 0.07, 0.16, 0.97))
+	p.position = Vector2(690, 120)
+	p.custom_minimum_size = Vector2(510, 480)
+	p.z_index = 60
+	bless_panel.add_child(p)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 7)
+	p.add_child(vb)
+
+	var pid: String = str(TowerData.run.get("path", ""))
+	var pinfo: Dictionary = TowerData.get_path_info(pid)
+	var acc: Dictionary = TowerData.accumulated()
+	var echo_n: int = int(acc.get("path_count", 0))
+	var head := "命途 · %s" % str(pinfo.get("name", "?"))
+	if echo_n >= 6:
+		head += "　回响强化"
+	elif echo_n >= 3:
+		head += "　回响激活"
+	var hl := UIUtil.make_label(head, 19, pinfo.get("color", Color(0.98, 0.88, 0.55)))
+	hl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(hl)
+	var sum := "攻击 +%d%%　生命 +%d%%　防御 +%d%%\n速度 +%d%%　UB 威力 +%d%%" % [
+		int(float(acc.get("atk", 0.0)) * 100), int(float(acc.get("hp", 0.0)) * 100),
+		int(float(acc.get("def", 0.0)) * 100), int(float(acc.get("spd", 0.0)) * 100),
+		int(float(acc.get("ubv", 0.0)) * 100)]
+	var sl := UIUtil.make_label(sum, 14, Color(0.84, 0.91, 1.0))
+	sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(sl)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(470, 330)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 4)
+	scroll.add_child(list)
+	for bid in TowerData.run.get("blessings", []):
+		var b: Dictionary = TowerData.get_blessing(str(bid))
+		if b.is_empty():
+			continue
+		var bp: Dictionary = TowerData.get_path_info(str(b.get("path", "")))
+		var l := UIUtil.make_label("%s★ %s　%s" % [str(b.get("rar", 1)), str(b.get("name", "?")), str(b.get("desc", ""))],
+			14, bp.get("color", Color(0.9, 0.94, 1.0)))
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(450, 0)
+		list.add_child(l)
+	for cid in TowerData.run.get("curios", []):
+		var c: Dictionary = TowerData.get_curio(str(cid))
+		if c.is_empty():
+			continue
+		var cl := UIUtil.make_label("◆ %s　%s" % [str(c.get("name", "?")), str(c.get("desc", ""))],
+			14, Color(0.98, 0.86, 0.55))
+		cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cl.custom_minimum_size = Vector2(450, 0)
+		list.add_child(cl)
+	var close := UIUtil.make_button("关 闭", Vector2(200, 40))
+	close.add_theme_font_size_override("font_size", 16)
+	close.pressed.connect(func(): _toggle_bless_panel())
+	var cb := HBoxContainer.new()
+	cb.alignment = BoxContainer.ALIGNMENT_CENTER
+	cb.add_child(close)
+	vb.add_child(cb)
+
 
 func _toggle_pause():
 	paused = not paused
@@ -180,13 +304,25 @@ func _beat(base: float):
 			return
 		left -= step
 
+# 10 章专属 Boss：立绘 id 对应 assets/portraits/boss01~boss10.jpg
+# 名字沿用章节 Boss 身份，战斗数值仍取原阵容第 5 位角色（不改平衡）
+const BOSS_NAMES := {
+	1: "暗影刺客", 2: "星图守卫", 3: "扭曲之影", 4: "记忆低语", 5: "石之守卫",
+	6: "光之试炼", 7: "疾风试炼", 8: "潮汐回响", 9: "赤焰审判", 10: "星核之主",
+}
+
+func _boss_id() -> String:
+	return "boss%02d" % clampi(battle_chapter, 1, 10)
+
 func _make_unit(c: Dictionary, enemy: bool, boss: bool) -> Unit:
 	var sc: Dictionary = {"hp": c.hp, "atk": c.atk, "def": c.def, "spd": c.spd, "scale": 1.0}
 	if not enemy:
 		var eff: Dictionary = GameData.effective_stats(str(c.id))
 		if not eff.is_empty():
 			sc = eff
-	var scale: float = 1.0 if enemy else float(sc.scale)
+	# 我方：effective_stats 已把等级/星级/装备/好感折算进 hp/atk/def，
+	# 这里不能再乘一次 scale（否则成长收益按平方膨胀，练级一路碾压）
+	var scale: float = 1.0
 	var wave_scale: float = 1.0 + float(wave - 1) * 0.15
 	if enemy:
 		scale = wave_scale * battle_diff * (0.92 + randf() * 0.16)
@@ -202,7 +338,27 @@ func _make_unit(c: Dictionary, enemy: bool, boss: bool) -> Unit:
 		spd = int(float(spd) * 1.25)
 	var ubt: String = str(c.get("ubt", "single"))
 	var ubv: float = float(c.get("ubv", 2.0))
-	return Unit.new(str(c.id), str(c.name), str(c.ele), str(c.pos), hp, atk, df, spd, str(c.ub), ubt, ubv, enemy, boss)
+	# 塔内祝福：按角色当前生命比例折算 hp，其余属性按比例加成
+	if tower_mode and not enemy:
+		var ratio: float = TowerData.hp_ratio(str(c.id))
+		hp = maxi(1, int(float(hp) * (1.0 + float(tower_buff.get("hp", 0.0))) * maxf(ratio, 0.05)))
+		atk = int(float(atk) * (1.0 + float(tower_buff.get("atk", 0.0))))
+		df = int(float(df) * (1.0 + float(tower_buff.get("def", 0.0))))
+		spd = int(float(spd) * (1.0 + float(tower_buff.get("spd", 0.0))))
+		ubv += float(tower_buff.get("ubv", 0.0))
+		# 控制类祝福只附加到攻击型 UB，不覆盖治疗/加防等辅助效果
+		if ubt in ["single", "aoe", "multi", "execute"]:
+			if int(tower_buff.get("burn", 0)) > 0:
+				ubt = "burn"
+			elif int(tower_buff.get("stun", 0)) > 0:
+				ubt = "stun"
+	# Boss：专属立绘 + 专属称号（数值与技能沿用原阵容末位，不动平衡）
+	var unit_name: String = str(c.name)
+	var portrait_id: String = ""
+	if enemy and boss:
+		portrait_id = _boss_id()
+		unit_name = str(BOSS_NAMES.get(battle_chapter, c.name))
+	return Unit.new(str(c.id), unit_name, str(c.ele), str(c.pos), hp, atk, df, spd, str(c.ub), ubt, ubv, enemy, boss, portrait_id)
 
 func _start_wave(w: int):
 	wave = w
@@ -235,8 +391,8 @@ func _start_wave(w: int):
 		if ch != pause_btn and ch != speed_btn:
 			ch.queue_free()
 
-	# 我方：按队伍顺序，前卫在后排前
-	var team: Array = SaveManager.data.get("team", [])
+	# 我方：塔内用塔里选的 5 人，主线用上阵队伍；前卫排在前
+	var team: Array = TowerData.run.get("team", []) if tower_mode else SaveManager.data.get("team", [])
 	var lineup: Array = []
 	for id in team:
 		var c = GameData.get_char(str(id))
@@ -272,31 +428,50 @@ func _start_wave(w: int):
 			have_front += 1
 		else:
 			have_back += 1
-	for c in GameData.CHARACTERS:
+	# 补齐时排除已在阵容里的角色，避免同名敌人出现两次
+	var used_ids: Dictionary = {}
+	for c in eline:
+		used_ids[str(c.id)] = true
+	var fill_pool: Array = GameData.CHARACTERS.duplicate()
+	fill_pool.shuffle()
+	for c in fill_pool:
 		if have_front >= need_front and have_back >= need_back:
 			break
+		if used_ids.has(str(c.id)):
+			continue
 		if str(c.pos) == "front" and have_front < need_front:
 			eline.append(c)
+			used_ids[str(c.id)] = true
 			have_front += 1
 		elif str(c.pos) == "back" and have_back < need_back:
 			eline.append(c)
+			used_ids[str(c.id)] = true
 			have_back += 1
+	# 塔内：按双方真实战力把敌方缩放到当层目标比
+	if tower_mode:
+		battle_diff = _tower_enemy_scale(eline)
 	for i in range(5):
 		var boss: bool = (i == 4)
 		var eu = _make_unit(eline[i], true, boss)
 		enemies.append(eu)
 		_build_unit_card(eu, i, false)
 
-	wave_label.text = "第 %d / 3 波" % wave
+	if tower_mode:
+		wave_label.text = "塔内战斗 · 单场决胜"
+	else:
+		wave_label.text = "第 %d / 3 波" % wave
 	turn = 0
 	busy = false
-	# 跨波保留玩家的暂停/倍速选择，仅在首波重置
+	# 跨波保留玩家的暂停/倍速选择，仅在首波回落到设置里的默认倍速
 	if w == 1:
 		paused = false
-		speed_idx = 0
+		speed_idx = clampi(int(SaveManager.data.get("battle_speed", 0)), 0, speeds.size() - 1)
 	pause_btn.text = "▶ 继续" if paused else "⏸ 暂停"
 	speed_btn.text = "速度 " + speed_names[speed_idx]
 	_battle_log("第%d波开始！全员自动战斗" % wave)
+	# Boss 入场演出：每波末位专属 Boss 亮相加持
+	if not tower_mode:
+		_boss_entrance()
 	_run_battle()
 
 func _build_unit_card(u: Unit, idx: int, ally: bool):
@@ -304,10 +479,12 @@ func _build_unit_card(u: Unit, idx: int, ally: bool):
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 6)
 	panel.add_child(hb)
-	var pic := UIUtil.make_portrait(u.id, Vector2(56, 84))
-	# 敌方立绘异色：普通敌暗紫剪影感，Boss 暖金描边感，和己方一眼分得开
+	# Boss 用专属立绘（boss01~boss10），其余沿用角色 id
+	var portrait_key: String = u.portrait_id if (u.portrait_id != "" and ResourceLoader.exists("res://assets/portraits/%s.jpg" % u.portrait_id)) else u.id
+	var pic := UIUtil.make_portrait(portrait_key, Vector2(56, 84))
+	# 专属立绘本身已足够辨识，Boss 只保留轻微暖金提亮；普通敌仍用暗紫剪影感
 	if u.is_enemy:
-		pic.modulate = Color(1.0, 0.62, 0.66) if u.is_boss else Color(0.62, 0.58, 0.78, 0.88)
+		pic.modulate = Color(1.0, 0.92, 0.78) if (u.is_boss and u.portrait_id != "") else (Color(1.0, 0.62, 0.66) if u.is_boss else Color(0.62, 0.58, 0.78, 0.88))
 	hb.add_child(pic)
 	var vb := VBoxContainer.new()
 	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -463,6 +640,7 @@ func _side_turn(actors: Array[Unit], foes: Array[Unit], is_enemy: bool):
 func _cast_ub(u: Unit, foes: Array[Unit], friends: Array[Unit], is_enemy: bool):
 	_battle_log("%s 释放必杀【%s】！" % [u.name, u.ub])
 	_float_text(u, u.ub, Color(1.0, 0.85, 0.45))
+	_ub_banner(u, is_enemy)
 	SoundManager.play("ub", 0.8 if is_enemy else 1.0)
 	_flash(Color(1.0, 0.92, 0.62, 0.34) if not is_enemy else Color(0.9, 0.4, 0.5, 0.3))
 	await _beat(0.3)
@@ -524,15 +702,17 @@ func _cast_ub(u: Unit, foes: Array[Unit], friends: Array[Unit], is_enemy: bool):
 			for e in _alive(foe_list):
 				_do_attack(u, e, power * 0.7, true)
 			var heal: int = int(float(u.atk) * power)
+			# 治疗范围按角色描述决定：写"前卫"就只治前卫，否则治全队
+			var cdata: Dictionary = GameData.get_char(str(u.id))
+			var front_only: bool = str(cdata.get("ubd", "")).find("前卫") >= 0
 			var targets: Array[Unit] = []
 			if is_enemy:
 				targets = _alive(ally_list)
 			else:
 				for a in _alive(ally_list):
-					if str(u.id) == "mio" and a.pos == "front":
-						targets.append(a)
-					elif str(u.id) != "mio":
-						targets.append(a)
+					if front_only and a.pos != "front":
+						continue
+					targets.append(a)
 			for a in targets:
 				a.hp = min(a.max_hp, a.hp + heal)
 				_refresh_bar(a)
@@ -588,6 +768,13 @@ func _do_attack(att: Unit, def: Unit, mult: float, is_ub: bool):
 		SoundManager.play("attack", 0.55)
 	def.hp = max(0, def.hp - dmg)
 	_refresh_bar(def)
+	# 塔内虚无祝福：普攻按概率附加灼烧/眩晕（描述写的是"普攻附加"，此前只挂在 UB 上）
+	if tower_mode and not is_ub and not att.is_enemy and def.alive:
+		if int(tower_buff.get("burn", 0)) > 0 and randf() < 0.30:
+			def.burn_turns = maxi(def.burn_turns, 2)
+			def.burn_dmg = maxi(def.burn_dmg, int(float(att.atk) * 0.12))
+		if int(tower_buff.get("stun", 0)) > 0 and randf() < 0.15:
+			def.stun_turns = maxi(def.stun_turns, 1)
 	var col: Color = Color(1, 0.9, 0.5) if is_ub else Color(1, 0.5, 0.45)
 	var mark: String = ""
 	if em > 1.0:
@@ -598,8 +785,14 @@ func _do_attack(att: Unit, def: Unit, mult: float, is_ub: bool):
 		col = Color(0.65, 0.72, 0.82)
 	if crit:
 		col = Color(1.0, 0.72, 0.30)
-	_float_text(def, "-%d%s" % [dmg, mark], col)
+		mark += " 暴击!"
+	_float_text(def, "-%d%s" % [dmg, mark], col, 27 if crit else 20)
 	_battle_log("%s → %s 造成 %d 伤害%s" % [att.name, def.name, dmg, mark])
+	# 受击闪红：用 self_modulate（只染卡片自身，不压过敌我色调，也不与死亡变灰冲突）
+	if def.node:
+		def.node.self_modulate = Color(1.75, 0.72, 0.72)
+		var ftw := create_tween()
+		ftw.tween_property(def.node, "self_modulate", Color.WHITE, 0.24)
 	if att.node and def.node:
 		var orig: Vector2 = att.node.position
 		var dir: Vector2 = (def.node.position - att.node.position).normalized() * 24
@@ -613,7 +806,11 @@ func _kill(u: Unit):
 	u.alive = false
 	_battle_log("%s 倒下！" % u.name)
 	if u.node:
-		u.node.modulate = Color(0.4, 0.4, 0.45, 0.6)
+		# 淡出并轻微收缩，比瞬间变灰更有"倒下"的观感
+		u.node.pivot_offset = u.node.size * 0.5
+		var tw := create_tween()
+		tw.tween_property(u.node, "modulate", Color(0.42, 0.42, 0.48, 0.28), 0.45)
+		tw.parallel().tween_property(u.node, "scale", Vector2(0.86, 0.86), 0.45)
 
 func _refresh_tags():
 	for u in allies:
@@ -646,10 +843,78 @@ func _flash(c: Color):
 	tw.tween_property(rect, "modulate:a", 0.0, 0.35)
 	tw.tween_callback(rect.queue_free)
 
-func _float_text(u: Unit, text: String, color: Color):
+# Boss 入场演出：顶部金字横幅 + Boss 卡片短暂放大发光，不阻塞战斗逻辑
+func _boss_entrance():
+	var boss_unit: Unit = null
+	for e in enemies:
+		if e.is_boss and e.alive:
+			boss_unit = e
+			break
+	if not boss_unit:
+		return
+	var band := ColorRect.new()
+	band.position = Vector2(0, 78)
+	band.size = Vector2(1280, 38)
+	band.color = Color(0.12, 0.06, 0.02, 0.86)
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(band)
+	var gl := UIUtil.make_label("★  BOSS 来袭  ·  %s  ★" % boss_unit.name, 26, Color(1.0, 0.84, 0.38))
+	gl.position = Vector2(0, 82)
+	gl.size = Vector2(1280, 32)
+	gl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(gl)
+	band.modulate.a = 0.0
+	gl.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(band, "modulate:a", 1.0, 0.18)
+	tw.parallel().tween_property(gl, "modulate:a", 1.0, 0.18)
+	if boss_unit.node and is_instance_valid(boss_unit.node):
+		var original_scale: Vector2 = boss_unit.node.scale
+		tw.parallel().tween_property(boss_unit.node, "scale", original_scale * 1.16, 0.18)
+		tw.tween_property(boss_unit.node, "scale", original_scale, 0.24)
+	tw.tween_interval(0.45)
+	tw.tween_property(band, "modulate:a", 0.0, 0.30)
+	tw.parallel().tween_property(gl, "modulate:a", 0.0, 0.30)
+	tw.tween_callback(func():
+		if is_instance_valid(band):
+			band.queue_free()
+		if is_instance_valid(gl):
+			gl.queue_free())
+
+# 必杀横幅：占用标题与卡片之间的空隙（y≈120），不遮挡血条与操作栏
+func _ub_banner(u: Unit, is_enemy: bool):
+	var col: Color = Color(1.0, 0.62, 0.62) if is_enemy else Color(1.0, 0.89, 0.50)
+	var band := ColorRect.new()
+	band.position = Vector2(0, 120)
+	band.size = Vector2(1280, 40)
+	band.color = Color(0.02, 0.03, 0.09, 0.82)
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(band)
+	var l := UIUtil.make_label("【%s】   %s" % [u.ub, u.name], 24, col)
+	l.position = Vector2(0, 124)
+	l.size = Vector2(1280, 32)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(l)
+	band.modulate.a = 0.0
+	l.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(band, "modulate:a", 1.0, 0.10)
+	tw.parallel().tween_property(l, "modulate:a", 1.0, 0.10)
+	tw.tween_interval(0.30)
+	tw.tween_property(band, "modulate:a", 0.0, 0.30)
+	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.30)
+	tw.tween_callback(func():
+		if is_instance_valid(band):
+			band.queue_free()
+		if is_instance_valid(l):
+			l.queue_free())
+
+func _float_text(u: Unit, text: String, color: Color, size := 20):
 	if not u.node:
 		return
-	var l := UIUtil.make_label(text, 20, color)
+	var l := UIUtil.make_label(text, size, color)
 	l.position = u.node.position + Vector2(30, 40)
 	add_child(l)
 	var tw := create_tween()
@@ -668,9 +933,53 @@ func _refresh_bar(u: Unit):
 func _battle_finished() -> bool:
 	return _alive(enemies).is_empty() or _alive(allies).is_empty()
 
+# 单一战力指标：攻击为主，防/血/速折算。Boss 与 _make_unit 的加成保持一致
+func _unit_power(hp: float, atk: float, df: float, spd: float, boss := false) -> float:
+	var k: float = 1.6 if boss else 1.0
+	var a: float = atk * k * (1.15 if boss else 1.0)
+	return a + df * k * 0.6 + hp * k * 0.12 + spd * 0.6
+
+# 敌方缩放 = 我方基础战力 × 当层目标比 / 敌方原始战力
+# 我方只算角色成长（effective_stats），祝福/奇物/局外升级不计入 —— 那些才是真增益
+func _tower_enemy_scale(eline: Array) -> float:
+	var ally_power := 0.0
+	for id in TowerData.run.get("team", []):
+		var st: Dictionary = GameData.effective_stats(str(id))
+		if st.is_empty():
+			continue
+		# 战斗里我方直接用 effective_stats 的数值（成长只折算一次），战力按同一套算
+		ally_power += _unit_power(float(st.get("hp", 0)), float(st.get("atk", 0)), float(st.get("def", 0)), float(st.get("spd", 0)))
+	if ally_power <= 0.0:
+		return 1.0
+	var e_power := 0.0
+	for i in range(eline.size()):
+		var c: Dictionary = eline[i]
+		e_power += _unit_power(float(c.get("hp", 0)), float(c.get("atk", 0)), float(c.get("def", 0)), float(c.get("spd", 0)), i == 4)
+	if e_power <= 0.0:
+		return 1.0
+	var target: float = TowerData.power_target(tower_floor, tower_kind)
+	return clampf(ally_power * target / e_power, 0.35, 4.0)
+
 func _finish_battle():
 	# 先锁住循环，避免在换波 await 期间被旧协程再次触发
 	battle_over = true
+	# 塔内战斗：写回结果后回跳塔界面，不走主线结算
+	if tower_mode:
+		busy = false
+		var alive_count: int = _alive(allies).size()
+		# 写回真实平均血量（不是存活人数比例），让战斗消耗与休整/治疗有意义
+		var hp_sum := 0.0
+		for u in allies:
+			hp_sum += (float(u.hp) / float(maxi(u.max_hp, 1))) if u.alive else 0.0
+		var ratio: float = hp_sum / float(maxi(allies.size(), 1))
+		TowerData.run.battle_won = alive_count > 0
+		TowerData.run.battle_alive_ratio = ratio
+		TowerData.run.battle_pending = false
+		SoundManager.play("win" if alive_count > 0 else "lose")
+		await get_tree().create_timer(0.9).timeout
+		if is_instance_valid(self):
+			UIUtil.transition_to(self, "res://scenes/tower.tscn")
+		return
 	if _alive(allies).is_empty():
 		busy = false
 		_battle_log("全员倒下，战斗失败！可调整编队后重试")
@@ -683,6 +992,14 @@ func _finish_battle():
 		_start_wave(wave + 1)
 		return
 	busy = false
+	# 训练场：只练手，不结算奖励、不写章节通关记录
+	if training_mode:
+		last_rewards = {}
+		_battle_log("训练场 · 全部胜利！本次不结算奖励")
+		SoundManager.play("win")
+		SaveManager.save_game()
+		_show_result_panel()
+		return
 	var mult: float = 1.0 if first_clear else 0.3
 	var rw: Dictionary = {
 		"gem": int(int(battle_info.get("gem", 300)) * mult),
